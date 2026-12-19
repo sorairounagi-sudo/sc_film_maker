@@ -1,0 +1,65 @@
+/* Shared draggable bars for the picture and sound tracks. */
+((root)=>{
+  function interval(strip,from,to,{duration,adjust,commit,kind="",active=false,label="",moveHandle=null}) {
+    const bar=document.createElement("div");
+    bar.className="track-range clip-range "+kind;
+    bar.classList.toggle("active",active);
+    bar.title=kind==="effect-range"?label+" · 帯の中央をドラッグして移動":label;
+    function position(start,end) {
+      bar.style.left=100*start/duration+"%";
+      bar.style.right=100*(1-end/duration)+"%";
+    }
+    position(from,to);
+    for (const side of ["start","end"]) {
+      const handle=document.createElement("span");
+      handle.className="clip-edge "+side;
+      handle.dataset.edge=side;
+      handle.title=side==="start"?"開始位置をトリミング":"終了位置をトリミング";
+      bar.append(handle);
+    }
+    function enableDrag(handle, allowTrim) {
+      let drag, suppressClick=false;
+      handle.addEventListener("pointerdown",event=>{
+        if (event.button!==0 || drag) return;
+        suppressClick=false;
+        drag={id:event.pointerId,x:event.clientX,width:strip.getBoundingClientRect().width,
+          mode:allowTrim?(event.target.dataset.edge||"move"):"move",moved:false};
+        handle.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      });
+      function preview(event) {
+        if (!drag || event.pointerId!==drag.id) return null;
+        const dx=event.clientX-drag.x;
+        if (!drag.moved && Math.abs(dx)<3) return null;
+        drag.moved=true;
+        const range=adjust(drag.mode,dx*duration/drag.width,event);
+        position(...(range||[from,to]));
+        return range;
+      }
+      function finish(event,cancel) {
+        if (!drag || event.pointerId!==drag.id) return;
+        const range=cancel?null:preview(event);
+        const {moved,mode}=drag;
+        drag=null;
+        suppressClick=moved;
+        if (!range) position(from,to);
+        else commit(mode,...range);
+      }
+      handle.addEventListener("pointermove",preview);
+      handle.addEventListener("pointerup",event=>finish(event,false));
+      handle.addEventListener("pointercancel",event=>finish(event,true));
+      handle.addEventListener("lostpointercapture",event=>finish(event,true));
+      handle.addEventListener("click",event=>{
+        if (!suppressClick) return;
+        suppressClick=false;
+        if (!event.detail) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },true);
+    }
+    enableDrag(bar,true);
+    if (moveHandle) enableDrag(moveHandle,false);
+    return bar;
+  }
+  root.AnimationTimeline={interval};
+})(globalThis);
