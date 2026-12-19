@@ -11,7 +11,7 @@ button,.file-label{border:1px solid var(--line);background:#252931;color:var(--t
 button:hover:not(:disabled),.file-label:hover{background:#333844}button:focus-visible,input:focus-visible,.file-label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 button.primary{color:#171125;background:var(--accent);border-color:transparent;font-weight:700}button.primary:hover:not(:disabled){background:#c1b1ff}
 header{min-height:68px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:12px clamp(14px,3vw,36px);gap:12px}
-.identity,.actions,.inline{display:flex;align-items:center;gap:10px}.identity h1{font-size:1.04rem;margin:0}.logo{width:33px;height:33px;display:grid;place-items:center;background:#33294d;color:var(--accent);border-radius:9px;font-size:19px}
+.identity,.actions,.inline{display:flex;align-items:center;gap:10px}.author-link{color:var(--accent);font-size:.85rem;white-space:nowrap;text-underline-offset:3px}header .actions{flex-wrap:wrap;justify-content:flex-end}.identity h1{font-size:1.04rem;margin:0}.logo{width:33px;height:33px;display:grid;place-items:center;background:#33294d;color:var(--accent);border-radius:9px;font-size:19px}
 main{max-width:1540px;margin:auto;padding:19px clamp(12px,2.8vw,34px) 30px}
 .projectbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
 .projectbar label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.88rem}
@@ -79,14 +79,14 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
 .audio-row>div:last-child{display:flex;gap:5px}
 #status{min-height:24px;margin:10px 2px 0;color:var(--muted);font-size:.85rem}#status.error{color:#ffadab}
 @media(max-width:970px){.workspace{grid-template-columns:174px minmax(235px,1fr) 192px}.side-body{padding:9px}.stage-wrap{padding:10px}}
-@media(max-width:730px){.workspace{grid-template-columns:1fr 1fr}.preview{grid-column:1/-1;grid-row:1}.stage-wrap{min-height:0}.ruler,.track{grid-template-columns:93px minmax(0,1fr)}header{flex-wrap:wrap}.actions{flex-wrap:wrap}}
+@media(max-width:730px){.workspace{grid-template-columns:1fr 1fr}.preview{grid-column:1/-1;grid-row:1}.stage-wrap{min-height:0}.ruler,.track{grid-template-columns:93px minmax(0,1fr)}header{flex-wrap:wrap}header .actions{justify-content:flex-start}.actions{flex-wrap:wrap}}
 </style>
 <script defer src="voice-data.js"></script><script defer src="backdrop-data.js"></script><script defer src="engine.js"></script><script defer src="timeline.js"></script><script defer src="effects.js"></script><script defer src="vector-templates.js"></script><script defer src="vector-path.js"></script><script defer src="vector-editor.js"></script><script defer src="audio-trim.js"></script><script defer src="audio-track.js"></script><script defer src="draft-storage.js"></script><script defer src="app.js"></script>
 </head>
 <body>
 <header>
   <div class="identity"><span class="logo" aria-hidden="true">◇</span><h1>スクラッチフィルムメーカー</h1></div>
-  <div class="actions"><button id="undo" type="button" disabled>元に戻す</button><button id="redo" type="button" disabled>やり直す</button><button id="draft-save" type="button">一時保存</button><button id="draft-list" type="button">一時保存一覧</button><button id="demo" type="button">サンプル</button><button id="export" class="primary" type="button">.sb3 に書き出す</button></div>
+  <div class="actions"><button id="undo" type="button" disabled>元に戻す</button><button id="redo" type="button" disabled>やり直す</button><button id="draft-save" type="button">一時保存</button><button id="draft-list" type="button">一時保存一覧</button><button id="demo" type="button">サンプル</button><button id="export" class="primary" type="button">.sb3 に書き出す</button><a class="author-link" href="https://scratch.mit.edu/users/Gobo_okiba/" target="_blank" rel="noopener noreferrer">作者:@gobo_okiba</a></div>
 </header>
 <main>
   <div class="projectbar">
