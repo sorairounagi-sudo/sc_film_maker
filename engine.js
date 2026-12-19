@@ -345,7 +345,7 @@
         layerOrder:sprites.length+index+1,visible:false,x:0,y:0,size:100,
         direction:90,draggable:false,rotationStyle:"all around"};
     });
-    const data = {targets:[stage,...sprites,...audioSprites],monitors:[],extensions:[],meta:{semver:"3.0.0",vm:"0.2.0",agent:"Animation Studio"}};
+    const data = {targets:[stage,...sprites,...audioSprites],monitors:[],extensions:[],meta:{semver:"3.0.0",vm:"0.2.0",agent:"scratch film maker"}};
     files.set("project.json",encoder.encode(JSON.stringify(data)));
     return zip(files);
   }
