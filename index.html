@@ -280,11 +280,18 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
     <label>塗り <select id="vector-fill"><option value="solid">単色</option><option value="gradient">グラデーション</option></select></label>
     <label>色 <input type="color" id="vector-color" value="#af9aff"></label>
     <label data-gradient-field hidden>終点色 <input type="color" id="vector-color-end" value="#71e1c7"></label>
+    <label data-gradient-field hidden>始点の不透明度 % <input type="number" id="vector-fill-start-opacity" min="0" max="100" step="1" value="100"></label>
+    <label data-gradient-field hidden>終点の不透明度 % <input type="number" id="vector-fill-end-opacity" min="0" max="100" step="1" value="100"></label>
     <label data-gradient-field hidden>方向 ° <input type="number" id="vector-gradient-angle" min="-360" max="360" step="1" value="0"></label>
     <label>不透明度 % <input type="number" id="vector-opacity" min="0" max="100" step="1" value="100"></label>
   </div>
   <div class="editor-fields vector-paint" aria-label="枠線">
+    <label>枠線の種類 <select id="vector-stroke-fill" disabled><option value="solid">単色</option><option value="gradient">グラデーション</option></select></label>
     <label>枠線の色 <input type="color" id="vector-stroke-color" value="#202331" disabled></label>
+    <label data-stroke-gradient-field hidden>枠線の終点色 <input type="color" id="vector-stroke-end" value="#71e1c7" disabled></label>
+    <label data-stroke-gradient-field hidden>枠線の方向 ° <input type="number" id="vector-stroke-angle" min="-360" max="360" step="1" value="0" disabled></label>
+    <label data-stroke-gradient-field hidden>枠線の始点の不透明度 % <input type="number" id="vector-stroke-start-opacity" min="0" max="100" step="1" value="100" disabled></label>
+    <label data-stroke-gradient-field hidden>枠線の終点の不透明度 % <input type="number" id="vector-stroke-end-opacity" min="0" max="100" step="1" value="100" disabled></label>
     <label>太さ <input type="number" id="vector-stroke-width" min="0" max="40" step="0.1" value="0" disabled></label>
     <label>枠線の不透明度 % <input type="number" id="vector-stroke-opacity" min="0" max="100" step="1" value="100" disabled></label>
   </div>

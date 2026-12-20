@@ -100,7 +100,12 @@
   }
   function paint(s,id,defs,outlineTransform=null) {
     if (s.fill==="solid") return s.color;
-    const [w,h]=dimensions(s), theta=radians(s.gradientAngle), dx=Math.cos(theta),dy=Math.sin(theta);
+    return gradientPaint(s,id,defs,{
+      start:s.color,end:s.endColor,angle:s.gradientAngle,startOpacity:s.fillStartOpacity,endOpacity:s.fillEndOpacity
+    },outlineTransform);
+  }
+  function gradientPaint(s,id,defs,colors,outlineTransform=null) {
+    const [w,h]=dimensions(s), theta=radians(colors.angle??0), dx=Math.cos(theta),dy=Math.sin(theta);
     const span=Math.max(0.5,(Math.abs(w*dx)+Math.abs(h*dy))/2);
     const x=s.x+w/2,y=s.y+h/2;
     const ends={x1:x-dx*span,y1:y-dy*span,x2:x+dx*span,y2:y+dy*span};
@@ -110,8 +115,10 @@
       ends.y1=(y-ends.y1)/k; ends.y2=(y-ends.y2)/k;
     }
     const gradient=piece("linearGradient",{id,gradientUnits:"userSpaceOnUse",...ends});
-    gradient.append(piece("stop",{offset:"0%","stop-color":s.color}),
-      piece("stop",{offset:"100%","stop-color":s.endColor}));
+    gradient.append(
+      piece("stop",{offset:"0%","stop-color":colors.start,"stop-opacity":(colors.startOpacity??100)/100}),
+      piece("stop",{offset:"100%","stop-color":colors.end,"stop-opacity":(colors.endOpacity??100)/100})
+    );
     defs.append(gradient);
     return "url(#"+id+")";
   }
@@ -331,6 +338,12 @@
     }
     const fill=paint(s,prefix,defs);
     const outline=linePaint(s,fill);
+    if (s.strokeFill==="gradient"&&outline["stroke-width"]>0) {
+      outline.stroke=gradientPaint(s,prefix+"stroke",defs,{
+        start:s.strokeColor??"#202331",end:s.strokeEndColor??"#71e1c7",angle:s.strokeGradientAngle,
+        startOpacity:s.strokeStartOpacity,endOpacity:s.strokeEndOpacity
+      });
+    }
     if (s.tool==="rect" && s.vertices) group.append(piece("polygon",{
       points:s.vertices.map(([x,y])=>round(s.x+x*s.w)+","+round(s.y+y*s.h)).join(" "),fill,...outline}));
     if (s.tool==="rect" && !s.vertices) group.append(piece("rect",{x:s.x,y:s.y,width:s.w,height:s.h,fill,...outline}));
@@ -360,8 +373,13 @@
     const textBox=$("#vector-text"), textSize=$("#vector-text-size");
     const fields=[...dialog.querySelectorAll("[data-vector-field]")];
     const tools=[...dialog.querySelectorAll("[data-vector-tool]")];
-    const paintOptions=[color,endColor,fill,$("#vector-gradient-angle"),$("#vector-opacity")];
+    const fillStops=[[$("#vector-fill-start-opacity"),"fillStartOpacity"],[$("#vector-fill-end-opacity"),"fillEndOpacity"]];
+    const paintOptions=[endColor,fill,$("#vector-gradient-angle"),$("#vector-opacity"),...fillStops.map(([input])=>input)];
     const strokeColor=$("#vector-stroke-color"),strokeWidth=$("#vector-stroke-width"),strokeOpacity=$("#vector-stroke-opacity");
+    const strokeFill=$("#vector-stroke-fill"), strokeEnd=$("#vector-stroke-end");
+    const strokeGradientFields=[[$("#vector-stroke-angle"),"strokeGradientAngle",0],
+      [$("#vector-stroke-start-opacity"),"strokeStartOpacity",100],
+      [$("#vector-stroke-end-opacity"),"strokeEndOpacity",100]];
     let shapes=[], selection=-1, tool="select", drag=null, editing=null, costumeOwner=null, saving=false;
     let nodeMode=false, addNode=false, selectedNode=-1, selectedEdge=-1;
     const clipboardKey="animation-studio.vector-clipboard.v1";
@@ -630,15 +648,25 @@
         if (s) {
           color.value=s.color; endColor.value=s.endColor; fill.value=s.fill;
           $("#vector-gradient-angle").value=s.gradientAngle; $("#vector-opacity").value=s.opacity;
+          for (const [input,key] of fillStops) input.value=s[key]??100;
           if (s.tool==="text") {
             if (document.activeElement!==textBox) textBox.value=s.text;
             textSize.value=s.size;
           }
         }
-        paintOptions.slice(1).forEach(input=>{input.disabled=!s||s.tool==="group";});
+        paintOptions.forEach(input=>{input.disabled=!s||s.tool==="group";});
         color.disabled=list.length>1||s?.tool==="group";
         const editable=Boolean(s&&!["group","text","svgArt"].includes(s.tool));
-        [strokeColor,strokeWidth,strokeOpacity].forEach(input=>{input.disabled=!editable;});
+        [strokeColor,strokeWidth,strokeOpacity,strokeFill,strokeEnd].forEach(input=>{input.disabled=!editable;});
+        strokeFill.value=s?.strokeFill??"solid";
+        strokeEnd.value=s?.strokeEndColor??"#71e1c7";
+        for (const [input,key,initial] of strokeGradientFields) {
+          input.disabled=!editable;
+          input.value=s?.[key]??initial;
+        }
+        dialog.querySelectorAll("[data-stroke-gradient-field]").forEach(label=>{
+          label.hidden=!editable||s.strokeFill!=="gradient";
+        });
         const outline=editable?linePaint(s):null;
         strokeColor.value=editable?(s.strokeColor ??
           (outline.stroke==="none" ? (s.templateStyle?.stroke!=="none" ? s.templateStyle?.stroke : null) || "#202331" : outline.stroke)):"#202331";
@@ -814,7 +842,7 @@
     }));
     for (const [input,key,event] of [[color,"color","input"],[endColor,"endColor","input"],[fill,"fill","change"],
       [$("#vector-gradient-angle"),"gradientAngle","change"],[$("#vector-opacity"),"opacity","change"],
-      [textSize,"size","change"],[textBox,"text","input"]]) {
+      [textSize,"size","change"],[textBox,"text","input"],...fillStops.map(([input,key])=>[input,key,"change"])]) {
       input.addEventListener(event,()=>{
         const s=selected();
         if (!s||s.tool==="group"||picked().length>1)return;
@@ -831,7 +859,21 @@
       s.strokeColor=strokeColor.value;
       render();
     });
-    for (const [input,key] of [[strokeWidth,"strokeWidth"],[strokeOpacity,"strokeOpacity"]]) {
+    strokeFill.addEventListener("change",()=>{
+      const s=selected();
+      if(strokeFill.disabled||!s) return;
+      s.strokeFill=strokeFill.value;
+      s.strokeColor??=strokeColor.value;
+      if(s.strokeFill==="gradient"&&linePaint(s)["stroke-width"]===0) s.strokeWidth=1;
+      render();
+    });
+    strokeEnd.addEventListener("input",()=>{
+      const s=selected();
+      if(strokeEnd.disabled||!s) return;
+      s.strokeEndColor=strokeEnd.value;
+      render();
+    });
+    for (const [input,key] of [[strokeWidth,"strokeWidth"],[strokeOpacity,"strokeOpacity"],...strokeGradientFields]) {
       input.addEventListener("change",()=>{
         const s=selected();
         if(input.disabled||!s)return;
