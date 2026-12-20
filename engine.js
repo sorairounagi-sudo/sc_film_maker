@@ -315,33 +315,58 @@
         volume:100, layerOrder:number+1, visible:initial.visible, x:initial.x,y:initial.y,
         size:initial.scale,direction:initial.angle+90,draggable:false,rotationStyle:"all around"};
     });
-    const audioSprites = (project.audio || []).flatMap(splitAudio).map((clip, index) => {
-      const prefix = "audio" + (index + 1) + "_";
-      const makeId = (n) => prefix + n;
+    // A sprite has one volume setting. Reuse it only for clips that do not overlap.
+    const audioLanes = [];
+    const audioClips = (project.audio || []).flatMap(splitAudio).sort((a,b)=>a.time-b.time);
+    for (const clip of audioClips) {
+      let lane = audioLanes.find(lane=>lane.end<=clip.time);
+      if (!lane) {
+        lane = {end:0, clips:[]};
+        audioLanes.push(lane);
+      }
+      lane.end = clip.time + clip.samples / clip.rate;
+      lane.clips.push(clip);
+    }
+    const audioSprites = audioLanes.map(({clips}, index) => {
+      const nodes = {}, sounds = [], soundByAsset = new Map(), soundNames = new Set();
       const n = (value) => [1,[4,String(value)]];
       const r = (id) => [3,id,[4,"0"]];
-      const assetId = md5(clip.bytes), md5ext = assetId + ".wav";
-      files.set(md5ext,clip.bytes);
-      const sound = {name:clip.name,assetId,md5ext,dataFormat:"wav",format:"",
-        rate:clip.rate,sampleCount:clip.samples};
-      const nodes = {};
-      function block(id,opcode,next,parent,inputs={},fields={},extra={}) {
-        nodes[makeId(id)]={opcode,next:next ? makeId(next) : null,parent:parent ? makeId(parent) : null,
-          inputs,fields,shadow:false,topLevel:parent===null,...extra};
+      const prefix = "audio" + (index + 1) + "_";
+      const startup = prefix + "start";
+      nodes[startup] = {opcode:"event_whenflagclicked",next:null,parent:null,inputs:{},fields:{},
+        shadow:false,topLevel:true,x:30,y:35};
+      let previous = startup;
+      for (const [clipIndex,clip] of clips.entries()) {
+        const assetId = md5(clip.bytes), md5ext = assetId + ".wav";
+        let sound = soundByAsset.get(assetId);
+        if (!sound) {
+          let name = clip.name;
+          for (let suffix=2;soundNames.has(name);suffix++) name = clip.name + " (" + suffix + ")";
+          sound = {name,assetId,md5ext,dataFormat:"wav",format:"",rate:clip.rate,sampleCount:clip.samples};
+          files.set(md5ext,clip.bytes);
+          sounds.push(sound);
+          soundNames.add(name);
+          soundByAsset.set(assetId,sound);
+        }
+        const id = (key) => prefix + (clipIndex + 1) + "_" + key;
+        function block(key,opcode,next,parent,inputs={},fields={},shadow=false) {
+          nodes[id(key)] = {opcode,next:next ? id(next) : null,parent,inputs,fields,shadow,topLevel:false};
+        }
+        nodes[previous].next = id("wait");
+        block("wait","control_wait_until","volume",previous,{CONDITION:[2,id("ready")]});
+        block("ready","operator_not",null,id("wait"),{OPERAND:[2,id("early")]});
+        block("early","operator_lt",null,id("ready"),{OPERAND1:r(id("timer")),OPERAND2:n(clip.time)});
+        block("timer","sensing_timer",null,id("early"));
+        block("volume","sound_setvolumeto","play",id("wait"),{VOLUME:n(clip.volume)});
+        block("play","sound_play",null,id("volume"),{SOUND_MENU:[1,id("menu")]});
+        block("menu","sound_sounds_menu",null,id("play"),{}, {SOUND_MENU:[sound.name,null]},true);
+        previous = id("play");
       }
-      block(1,"event_whenflagclicked",2,null,{},{},{x:30,y:35});
-      block(2,"sound_setvolumeto",3,1,{VOLUME:n(clip.volume)});
-      block(3,"control_wait_until",7,2,{CONDITION:[2,makeId(4)]});
-      block(4,"operator_not",null,3,{OPERAND:[2,makeId(5)]});
-      block(5,"operator_lt",null,4,{OPERAND1:r(makeId(6)),OPERAND2:n(clip.time)});
-      block(6,"sensing_timer",null,5);
-      block(7,"sound_playuntildone",null,3,{SOUND_MENU:[1,makeId(8)]});
-      block(8,"sound_sounds_menu",null,7,{}, {SOUND_MENU:[sound.name,null]}, {shadow:true});
-      let name = "音声 " + (index+1) + " · " + clip.name;
+      let name = "音声再生 " + (index + 1);
       while (usedNames.has(name)) name += " 2";
       usedNames.add(name);
       return {isStage:false,name,variables:{},lists:{},broadcasts:{},blocks:nodes,comments:{},
-        currentCostume:0,costumes:stage.costumes,sounds:[sound],volume:clip.volume,
+        currentCostume:0,costumes:stage.costumes,sounds,volume:100,
         layerOrder:sprites.length+index+1,visible:false,x:0,y:0,size:100,
         direction:90,draggable:false,rotationStyle:"all around"};
     });
