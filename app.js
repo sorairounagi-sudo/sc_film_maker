@@ -655,8 +655,8 @@
     try {
       for (const file of files) {
         try {
-          const {name,image,bytes,width,height}=await importImage(file,time);
-          added.push({name,image,bytes,width,height});
+          const {id,keys,lines,...art}=await importImage(file,time);
+          added.push(art);
         } catch {failed.push(file.name);}
       }
       if (added.length&&project.layers.includes(item)) {
@@ -1040,6 +1040,16 @@
       image:await decode(c.toDataURL("image/png"))};
   }
   async function importImage(file, at) {
+    if (/\.svgz?$/i.test(file.name)||file.type==="image/svg+xml") {
+      const source=/\.svgz$/i.test(file.name)
+        ?await new Response(file.stream().pipeThrough(new DecompressionStream("gzip"))).text()
+        :await file.text();
+      const {svg,shapes,width,height}=AnimationVector.importSvg(source);
+      const image=await decode("data:image/svg+xml,"+encodeURIComponent(svg));
+      const name=file.name.replace(/\.[^.]+$/,"")||"ベクター画像";
+      return {id:++identity,name,shapes,width,height,image,bytes:new TextEncoder().encode(svg),
+        dataFormat:"svg",keys:[{...defaults,time:at}],lines:[]};
+    }
     const source=URL.createObjectURL(file);
     try {
       const image=await decode(source);

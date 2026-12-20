@@ -107,7 +107,7 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
       <div class="side-body">
         <div class="material-tools" role="group" aria-label="素材の作成と編集">
           <div class="material-tool">
-            <label class="file-label material-icon" for="images"><span aria-hidden="true">🖼️</span><input id="images" aria-label="画像を追加" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml" multiple></label>
+            <label class="file-label material-icon" for="images"><span aria-hidden="true">🖼️</span><input id="images" aria-label="画像を追加" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml,.svg,.svgz" multiple></label>
             <span class="material-tip" aria-hidden="true">画像を追加</span>
           </div>
           <div class="material-tool">
@@ -179,7 +179,7 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
           <fieldset id="costume-editor" class="costume-editor" hidden>
             <legend>コスチューム</legend>
             <div class="side-footer costume-source">
-              <label class="file-label">画像を追加<input id="costume-files" class="visually-hidden" type="file" accept="image/*" multiple></label>
+              <label class="file-label">画像を追加<input id="costume-files" class="visually-hidden" type="file" accept="image/*,.svg,.svgz" multiple></label>
               <button type="button" id="costume-draw">図形を描く</button>
             </div>
             <label>切り替え先 <select id="costume-picker"></select></label>

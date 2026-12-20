@@ -126,33 +126,177 @@
     return {stroke:width>0 ? stroke : "none","stroke-width":width,
       "stroke-opacity":(s.strokeOpacity ?? 100)/100};
   }
+  const svgElements=new Set("svg g defs symbol use pattern linearGradient radialGradient stop clipPath mask rect ellipse circle path polygon polyline line text tspan".split(" "));
+  const svgAttributes=new Set(("id viewBox preserveAspectRatio transform opacity gradientUnits gradientTransform "+
+    "spreadMethod patternUnits patternContentUnits patternTransform clipPathUnits maskUnits maskContentUnits x1 x2 y1 y2 offset stop-color stop-opacity x y width height "+
+    "cx cy r fx fy fr rx ry d points fill fill-opacity stroke stroke-width stroke-opacity stroke-linecap "+
+    "stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset fill-rule clip-rule clip-path mask "+
+    "font-size font-family font-weight font-style text-anchor dx dy dominant-baseline visibility display vector-effect color").split(" "));
+
+  function copySvgElement(element,prefix="") {
+    if(element.namespaceURI!==NS||!svgElements.has(element.localName)) return null;
+    const result=piece(element.localName);
+    function add(name,raw) {
+      const value=raw.trim();
+      if(name==="href") {
+        if(/^#[\w.:-]+$/.test(value)) result.setAttribute("href","#"+prefix+value.slice(1));
+        return;
+      }
+      if(!svgAttributes.has(name)) return;
+      const ref=value.match(/^url\(\s*["']?#([\w.:-]+)["']?\s*\)$/i);
+      if(name==="id") result.setAttribute(name,prefix+value);
+      else if(ref) result.setAttribute(name,"url(#"+prefix+ref[1]+")");
+      else if(!/url\s*\(|[\\]/i.test(value)) result.setAttribute(name,value);
+    }
+    for(const attr of element.attributes) add(attr.localName,attr.value);
+    for(const declaration of (element.getAttribute("style")||"").split(";")) {
+      const colon=declaration.indexOf(":");
+      if(colon>0) add(declaration.slice(0,colon).trim(),declaration.slice(colon+1).replace(/\s*!important\s*$/i,""));
+    }
+    for(const child of element.childNodes) {
+      if(child.nodeType===3&&(element.localName==="text"||element.localName==="tspan")) {
+        result.append(document.createTextNode(child.textContent));
+      }
+      if(child.nodeType===1) {
+        const node=copySvgElement(child,prefix);
+        if(node) result.append(node);
+      }
+    }
+    return result;
+  }
+
   function previousArtwork(s,defs,prefix) {
     const parsed=new DOMParser().parseFromString(s.source,"image/svg+xml").documentElement;
-    const allowed=new Set(["g","defs","linearGradient","stop","rect","ellipse","path","polygon","line","text"]);
-    const attributes=new Set("transform opacity id gradientUnits x1 x2 y1 y2 offset stop-color x y width height cx cy rx ry d points fill stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin fill-rule font-size font-family".split(" "));
-    function copy(element) {
-      if (!allowed.has(element.localName)) return null;
-      const result=piece(element.localName);
-      for (const {name,value} of element.attributes) {
-        if (!attributes.has(name)) continue;
-        const ref=value.match(/^url\(#([\w-]+)\)$/);
-        if (name==="id") result.setAttribute(name,prefix+"-"+value);
-        else if (ref) result.setAttribute(name,"url(#"+prefix+"-"+ref[1]+")");
-        else if (!value.includes("url(")) result.setAttribute(name,value);
-      }
-      if (element.localName==="text") result.textContent=element.textContent;
-      for (const child of element.children) {
-        const node=copy(child);
-        if (node) result.append(node);
-      }
-      return result;
-    }
     const art=piece("g",{transform:"translate("+s.x+" "+s.y+") scale("+s.w/WIDTH+" "+s.h/HEIGHT+")"});
     for (const element of parsed.children) {
-      const node=copy(element);
+      const node=copySvgElement(element,prefix+"-");
       if (node) (element.localName==="defs"?defs:art).append(node);
     }
     return art;
+  }
+
+  function svgPathNodes(data) {
+    const token=/[A-Za-z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi;
+    if(!data || data.replace(token,"").trim().replace(/,/g,"").trim()) return null;
+    const tokens=data.match(token)||[], nodes=[];
+    let command="", position=[0,0], index=0, closed=false;
+    const counts={M:2,L:2,H:1,V:1,C:6,Q:4,Z:0};
+    while(index<tokens.length) {
+      if(/^[A-Za-z]$/.test(tokens[index])) command=tokens[index++];
+      const type=command.toUpperCase(), count=counts[type];
+      if(count===undefined||closed||(!nodes.length&&type!=="M")||(nodes.length&&type==="M")) return null;
+      if(type==="Z") {closed=true;continue;}
+      const numbers=tokens.slice(index,index+count).map(Number);
+      if(numbers.length!==count||!numbers.every(Number.isFinite)) return null;
+      index+=count;
+      const relative=command!==type;
+      const point=(x,y)=>relative?[x+position[0],y+position[1]]:[x,y];
+      const last=nodes.at(-1);
+      let node;
+      if(type==="H") node={p:[numbers[0]+(relative?position[0]:0),position[1]]};
+      else if(type==="V") node={p:[position[0],numbers[0]+(relative?position[1]:0)]};
+      else node={p:point(...numbers.slice(-2))};
+      if(type==="C") {
+        last.out=point(numbers[0],numbers[1]);node.in=point(numbers[2],numbers[3]);
+      }
+      if(type==="Q") {
+        const control=point(numbers[0],numbers[1]);
+        const toCubic=base=>base.map((v,i)=>v+(control[i]-v)*2/3);
+        last.out=toCubic(position);node.in=toCubic(node.p);
+      }
+      nodes.push(node);position=node.p;
+      if(type==="M") command=relative?"l":"L";
+    }
+    return nodes.length>=2?{nodes,closed}:null;
+  }
+
+  function editablePrimitive(element,fit) {
+    const tag=element.localName;
+    if(!["rect","circle","ellipse","line","polygon","polyline","path"].includes(tag)) return null;
+    const allowed=/^(id|x|y|width|height|cx|cy|r|rx|ry|x1|x2|y1|y2|points|d|fill|stroke|stroke-width|stroke-opacity|opacity|fill-rule)$/;
+    if([...element.attributes].some(a=>!allowed.test(a.name)||/url\(/i.test(a.value))) return null;
+    if(tag==="rect"&&(element.hasAttribute("rx")||element.hasAttribute("ry"))) return null;
+    const number=(name,fallback=0)=>{
+      const value=element.getAttribute(name);
+      return value===null?fallback:/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)?Number(value):NaN;
+    };
+    const color=document.createElement("canvas").getContext("2d");
+    function paintColor(value) {
+      color.fillStyle="#010203";
+      color.fillStyle=value;
+      const first=color.fillStyle;
+      color.fillStyle="#040506";
+      color.fillStyle=value;
+      return first===color.fillStyle&&/^#[0-9a-f]{6}$/i.test(first)?first:null;
+    }
+    const fill=element.getAttribute("fill")??"black", stroke=element.getAttribute("stroke")??"none";
+    const solid=fill==="none"?"#000000":paintColor(fill);
+    const outline=stroke==="none"?"#000000":paintColor(stroke);
+    const opacity=number("opacity",1), strokeOpacity=number("stroke-opacity",1);
+    const strokeWidth=stroke==="none"?0:number("stroke-width",1)*fit.scale;
+    if(!solid||!outline||![opacity,strokeOpacity,strokeWidth].every(Number.isFinite)) return null;
+    const style={...defaults,color:solid,opacity:clamp(opacity,0,1)*100,
+      strokeColor:outline,strokeOpacity:clamp(strokeOpacity,0,1)*100,strokeWidth};
+    const x=value=>fit.x+value*fit.scale, y=value=>fit.y+value*fit.scale;
+    const bounds=(left,top,w,h)=>({x:x(left),y:y(top),w:w*fit.scale,h:h*fit.scale});
+    if(tag==="rect"||tag==="circle"||tag==="ellipse") {
+      if(fill==="none") return null;
+      const rx=number(tag==="circle"?"r":"rx"), ry=number(tag==="circle"?"r":"ry");
+      const frame=tag==="rect"?bounds(number("x"),number("y"),number("width"),number("height"))
+        :bounds(number("cx")-rx,number("cy")-ry,2*rx,2*ry);
+      if(!Object.values(frame).every(Number.isFinite)||frame.w<=0||frame.h<=0) return null;
+      return {...style,...frame,tool:tag==="rect"?"rect":"ellipse"};
+    }
+    let contour;
+    if(tag==="path") contour=svgPathNodes(element.getAttribute("d"));
+    else {
+      const points=tag==="line"?[number("x1"),number("y1"),number("x2"),number("y2")]
+        :(element.getAttribute("points")||"").trim().split(/[\s,]+/).map(Number);
+      if(points.length>=4&&points.length%2===0&&points.every(Number.isFinite)) {
+        contour={closed:tag==="polygon",nodes:Array.from({length:points.length/2},(_,i)=>({p:points.slice(i*2,i*2+2)}))};
+      }
+    }
+    if(!contour) return null;
+    const raw=contour.nodes.flatMap(node=>Object.values(node));
+    const xs=raw.map(p=>x(p[0])), ys=raw.map(p=>y(p[1]));
+    const left=Math.min(...xs),top=Math.min(...ys);
+    const w=Math.max(1,Math.max(...xs)-left),h=Math.max(1,Math.max(...ys)-top);
+    const normalize=p=>[(x(p[0])-left)/w,(y(p[1])-top)/h];
+    const nodes=contour.nodes.map(node=>Object.fromEntries(Object.entries(node).map(([key,p])=>[key,normalize(p)])));
+    return {...style,tool:"path",x:left,y:top,w,h,closed:contour.closed,nodes,
+      templateStyle:{useFill:tag!=="line"&&fill!=="none",cap:"butt",join:"miter",fillRule:element.getAttribute("fill-rule")||"nonzero"}};
+  }
+
+  function importSvg(source) {
+    const parsed=new DOMParser().parseFromString(source,"image/svg+xml").documentElement;
+    if(parsed.localName!=="svg"||parsed.namespaceURI!==NS) throw new Error("SVGを読み込めませんでした。");
+    const safe=copySvgElement(parsed);
+    const size=(name,fallback)=>{
+      const value=safe.getAttribute(name)||"";
+      return /^\d+(?:\.\d+)?(?:px)?$/.test(value)&&parseFloat(value)>0?parseFloat(value):fallback;
+    };
+    const box=(safe.getAttribute("viewBox")||"").trim().split(/[\s,]+/).map(Number);
+    const [left,top,w,h]=box.length===4&&box.every(Number.isFinite)&&box[2]>0&&box[3]>0
+      ?box:[0,0,size("width",WIDTH),size("height",HEIGHT)];
+    const scale=Math.min(WIDTH/w,HEIGHT/h);
+    const fit={scale,x:(WIDTH-w*scale)/2-left*scale,y:(HEIGHT-h*scale)/2-top*scale};
+    const definitions=[...safe.children].filter(el=>el.localName==="defs");
+    const content=[...safe.children].filter(el=>el.localName!=="defs");
+    if(!content.length) throw new Error("編集できるSVG要素がありません。");
+    const rootStyle=[...safe.attributes].filter(a=>!["width","height","viewBox","preserveAspectRatio","id"].includes(a.name));
+    function preserve(elements,attributes=[]) {
+      const base=piece("svg",{width:WIDTH,height:HEIGHT,viewBox:"0 0 "+WIDTH+" "+HEIGHT});
+      base.append(...definitions.map(el=>el.cloneNode(true)));
+      const transform=piece("g",{transform:"translate("+fit.x+" "+fit.y+") scale("+scale+")"});
+      const inherited=piece("g",Object.fromEntries(attributes.map(a=>[a.name,a.value])));
+      inherited.append(...elements.map(el=>el.cloneNode(true)));
+      transform.append(inherited);
+      base.append(transform);
+      return {...defaults,tool:"svgArt",x:0,y:0,w:WIDTH,h:HEIGHT,source:new XMLSerializer().serializeToString(base)};
+    }
+    const shapes=rootStyle.length||safe.querySelector("use")
+      ?[preserve(content,rootStyle)]:content.map(el=>editablePrimitive(el,fit)||preserve([el]));
+    return {svg:svg(shapes),shapes,width:WIDTH,height:HEIGHT};
   }
   function body(s,defs,prefix,editorIndex=null) {
     const props={};
@@ -811,7 +955,7 @@
       if(leafShapes(shapes).some(s=>s.tool==="text")) requestOutlines().then(()=>{if(dialog.open)render();});
     }};
   }
-  root.AnimationVector={setup};
+  root.AnimationVector={setup,importSvg};
 })(globalThis);
 
 
