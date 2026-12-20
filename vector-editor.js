@@ -50,7 +50,7 @@
     const [w,h]=dimensions(s);
     const theta=radians(s.angle), k=Math.tan(radians(s.skew));
     const a=Math.cos(theta), b=Math.sin(theta), c=a*k-b, d=b*k+a;
-    const sx=s.flipX?-1:1, sy=s.flipY?-1:1;
+    const sx=(s.scaleX??1)*(s.flipX?-1:1), sy=(s.scaleY??1)*(s.flipY?-1:1);
     return {a:a*sx,b:b*sx,c:c*sy,d:d*sy,cx:s.x+w/2,cy:s.y+h/2};
   }
   function transformed(m,point) {
@@ -69,7 +69,6 @@
     return items.flatMap(s=>s.tool==="group" ? leafShapes(s.children) : [s]);
   }
   function cornersOf(s) {
-    if (s.tool==="group") return [{x:s.x,y:s.y},{x:s.x+s.w,y:s.y+s.h}];
     const [w,h]=dimensions(s), m=basis(s);
     return corners.map(([x,y])=>transformed(m,{x:s.x+x*w,y:s.y+y*h}));
   }
@@ -79,16 +78,13 @@
     return {x,y,w:Math.max(...points.map(p=>p.x))-x,h:Math.max(...points.map(p=>p.y))-y};
   }
   function group(items) {
-    return {...defaults,tool:"group",children:items,...boundsOf(items)};
+    const bounds=boundsOf(items);
+    return {...defaults,tool:"group",children:items,...bounds,w:Math.max(1,bounds.w),h:Math.max(1,bounds.h)};
   }
   function reflectShape(s,horizontal,center) {
     const [w,h]=dimensions(s);
-    if (horizontal) s.x=2*center-s.x-w;
-    else s.y=2*center-s.y-h;
-    if (s.tool==="group") {
-      s.children.forEach(child=>reflectShape(child,horizontal,center));
-      return;
-    }
+    if (horizontal) translate(s,2*center-2*s.x-w,0);
+    else translate(s,0,2*center-2*s.y-h);
     s.angle=-s.angle;
     s.skew=-s.skew;
     if (horizontal) s.flipX=!s.flipX;
@@ -97,6 +93,24 @@
   function translate(s,dx,dy) {
     s.x+=dx;s.y+=dy;
     if(s.tool==="group") s.children.forEach(child=>translate(child,dx,dy));
+  }
+  function detachGroup(parent) {
+    const outer=basis(parent);
+    return parent.children.map(child=>{
+      const inner=basis(child);
+      const center=transformed(outer,{x:inner.cx,y:inner.cy});
+      const a=outer.a*inner.a+outer.c*inner.b, b=outer.b*inner.a+outer.d*inner.b;
+      const c=outer.a*inner.c+outer.c*inner.d, d=outer.b*inner.c+outer.d*inner.d;
+      const scaleX=Math.hypot(a,b), signedY=(a*d-b*c)/scaleX;
+      const degrees=value=>value*180/Math.PI;
+      translate(child,center.x-inner.cx,center.y-inner.cy);
+      Object.assign(child,{
+        angle:degrees(Math.atan2(b,a)),
+        skew:degrees(Math.atan((a*c+b*d)/(scaleX*signedY))),
+        scaleX,scaleY:Math.abs(signedY),flipX:false,flipY:signedY<0
+      });
+      return child;
+    });
   }
   function paint(s,id,defs,outlineTransform=null) {
     if (s.fill==="solid") return s.color;
@@ -307,7 +321,7 @@
   }
   function body(s,defs,prefix,editorIndex=null) {
     const props={};
-    if (s.angle || s.skew || s.flipX || s.flipY) props.transform=matrix(s);
+    if (s.angle || s.skew || s.flipX || s.flipY || s.scaleX || s.scaleY) props.transform=matrix(s);
     if (s.opacity!==100) props.opacity=s.opacity/100;
     if (editorIndex!==null) props["data-shape"]=editorIndex;
     const group=piece("g",props);
@@ -528,7 +542,7 @@
       const [w,h]=dimensions(s), group=piece("g",{transform:matrix(s)});
       group.append(piece("rect",{x:s.x,y:s.y,width:w,height:h,fill:"none",stroke:"#71e1c7",
         "stroke-width":1,"stroke-dasharray":"3 2","pointer-events":"none"}));
-      if (!handles||s.tool==="group") return group;
+      if (!handles) return group;
       const selectedCorners=s.tool==="rect" ? s.vertices||corners : [[1,1]];
       selectedCorners.forEach(([x,y],i)=>{
         group.append(piece("circle",{cx:s.x+x*w,cy:s.y+y*h,r:3,fill:"#202331",
@@ -627,7 +641,7 @@
       if(!nodeMode) help.textContent=list.length>1
         ? list.length+" 個を選択中。ドラッグでまとめて移動できます。"
         : s?.tool==="group"
-          ? "グループをドラッグして移動できます。内部を編集するときはグループを解除します。"
+          ? "グループ全体の幅・高さ・回転・傾きを変更できます。矢印キーでも移動できます。" 
           : "余白からドラッグして範囲選択。Shift＋クリックで図形を選択に追加できます。";
       multi.setAttribute("aria-pressed",String(selectMore));
       groupButton.disabled=list.length<2;
@@ -640,9 +654,12 @@
       if (syncFields) {
         for (const input of fields) {
           const field=input.dataset.vectorField;
-          input.disabled=!s || (s.tool==="text"&&field==="h") ||
-            (s.tool==="group"&&field!=="x"&&field!=="y");
-          input.value=s ? String(round(field==="h" ? dimensions(s)[1] : s[field])) : "";
+          input.disabled=!s || (s.tool==="text"&&field==="h");
+          let value=s?.[field];
+          if(s&&field==="h") value=dimensions(s)[1];
+          if(s?.tool==="group"&&field==="w") value*=s.scaleX??1;
+          if(s?.tool==="group"&&field==="h") value*=s.scaleY??1;
+          input.value=s?String(round(value)):"";
         }
         $("#vector-text-fields").hidden=s?.tool!=="text";
         if (s) {
@@ -787,15 +804,24 @@
         const vertices=drag.vertices.map((v,i)=>i===Number(drag.handle)?point:v);
         const left=Math.min(...vertices.map(v=>v.x)),top=Math.min(...vertices.map(v=>v.y));
         const w=Math.max(2,Math.max(...vertices.map(v=>v.x))-left),h=Math.max(2,Math.max(...vertices.map(v=>v.y))-top);
-        Object.assign(s,{x:left,y:top,w,h,angle:0,skew:0,flipX:false,flipY:false,vertices:vertices.map(v=>[(v.x-left)/w,(v.y-top)/h])});
+        Object.assign(s,{x:left,y:top,w,h,angle:0,skew:0,scaleX:1,scaleY:1,flipX:false,flipY:false,vertices:vertices.map(v=>[(v.x-left)/w,(v.y-top)/h])});
       } else if (drag.mode==="resize") {
         const nw=drag.vertices[0], m=drag.m;
         const diff=inverseDelta(m,point.x-nw.x,point.y-nw.y), minimum=s.tool==="line"?0:2;
-        s.w=clamp(diff.x,minimum,WIDTH);
-        if (s.tool!=="text") s.h=clamp(diff.y,minimum,HEIGHT);
-        const [w,h]=dimensions(s);
-        s.x=nw.x+(m.a*w+m.c*h-w)/2;
-        s.y=nw.y+(m.b*w+m.d*h-h)/2;
+        if (s.tool==="group") {
+          const sx=original.scaleX??1, sy=original.scaleY??1;
+          s.scaleX=clamp(diff.x*sx,2,WIDTH)/original.w;
+          s.scaleY=clamp(diff.y*sy,2,HEIGHT)/original.h;
+          const resized=basis(s), {w,h}=s;
+          translate(s,nw.x+(resized.a*w+resized.c*h-w)/2-s.x,
+            nw.y+(resized.b*w+resized.d*h-h)/2-s.y);
+        } else {
+          s.w=clamp(diff.x,minimum,WIDTH);
+          if (s.tool!=="text") s.h=clamp(diff.y,minimum,HEIGHT);
+          const [w,h]=dimensions(s);
+          s.x=nw.x+(m.a*w+m.c*h-w)/2;
+          s.y=nw.y+(m.b*w+m.d*h-h)/2;
+        }
       } else {
         const dx=point.x-drag.point.x,dy=point.y-drag.point.y;
         Object.assign(s,{x:Math.min(drag.point.x,point.x),y:Math.min(drag.point.y,point.y),
@@ -833,10 +859,11 @@
         const k=input.dataset.vectorField;
         const min=(k==="w"||k==="h") && s.tool!=="line" ? 2 : +input.min;
         const value=clamp(input.valueAsNumber,min,+input.max);
-        if(s.tool==="group") {
-          if(k==="x")translate(s,value-s.x,0);
-          if(k==="y")translate(s,0,value-s.y);
-        } else s[k]=value;
+        if(s.tool==="group"&&k==="x") translate(s,value-s.x,0);
+        else if(s.tool==="group"&&k==="y") translate(s,0,value-s.y);
+        else if(s.tool==="group"&&k==="w") s.scaleX=value/s.w;
+        else if(s.tool==="group"&&k==="h") s.scaleY=value/s.h;
+        else s[k]=value;
       }
       render();
     }));
@@ -913,9 +940,19 @@
     });
     copyButton.addEventListener("click",copyShapes);
     pasteButton.addEventListener("click",pasteShapes);
+    const directions={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
     dialog.addEventListener("keydown",event=>{
-      if (!(event.ctrlKey||event.metaKey)||event.altKey||saving||drag||
-          event.target.closest("input,textarea,select,[contenteditable]")) return;
+      if (event.altKey||saving||drag||event.target.closest("input,textarea,select,[contenteditable]")) return;
+      if (!event.ctrlKey&&!event.metaKey) {
+        const direction=directions[event.key];
+        const items=picked();
+        if(!direction||!items.length) return;
+        event.preventDefault();
+        const step=event.shiftKey?10:1;
+        items.forEach(s=>translate(s,direction[0]*step,direction[1]*step));
+        render();
+        return;
+      }
       if(event.shiftKey&&event.key.toLowerCase()==="z"){event.preventDefault();redo.click();return;}
       if(event.shiftKey)return;
       if(event.key.toLowerCase()==="z"||event.key.toLowerCase()==="y") {
@@ -955,7 +992,7 @@
       const detached=[];
       shapes=shapes.flatMap(s=>{
         if(!members.has(s))return [s];
-        const list=s.tool==="group"?s.children:[s];
+        const list=s.tool==="group"?detachGroup(s):[s];
         detached.push(...list);
         return list;
       });
