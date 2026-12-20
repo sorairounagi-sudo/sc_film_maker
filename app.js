@@ -1,7 +1,7 @@
 (() => {
   const {WIDTH, HEIGHT, MAX_DURATION, nearest, sample, sampleVisual, costumeAt, easings, characters, lineEnd, speechCues, voiceBank, exportProject} = AnimationStudio;
   const $ = (selector) => document.querySelector(selector);
-  let expandedCostumes=null;
+  let inspectorMode="motion", inspectedLayer=null, savedAt=null, savedFile=false;
   const project = {duration:6,layers:[],scenes:[]};
   const past=[],future=[],assetIds=new WeakMap();
   let currentEdit=null, assetSequence=0;
@@ -85,22 +85,64 @@
     timelineScroll.scrollLeft+=ruler.left-viewport.left+ruler.width*time/project.duration-timelineScroll.clientWidth/2;
   });
   function snapDelta(item,anchors,delta,strip,event) {
-    if (!snapToggle.checked || event.altKey) return delta;
+    if (!snapToggle.checked || event.altKey) return {delta,edge:null};
     const edges=[
       0,project.duration,time,
       ...project.layers.filter(layer=>layer!==item).flatMap(layer=>[...clipBounds(layer),...layer.keys.map(key=>key.time)]),
       ...project.audio.filter(clip=>clip!==item).flatMap(clip=>[clip.time,clip.time+clip.duration]),
       ...project.scenes.map(scene=>scene.time)
     ];
-    let closest=9*project.duration/strip.getBoundingClientRect().width, result=delta;
+    let closest=9*project.duration/strip.getBoundingClientRect().width, result=delta, target=null;
     for (const edge of edges) for (const anchor of anchors) {
       const distance=edge-anchor-delta;
       if (Math.abs(distance)<closest) {
         closest=Math.abs(distance);
         result=edge-anchor;
+        target=edge;
       }
     }
-    return result;
+    return {delta:result,edge:target};
+  }
+  const timingInfo=$("#timeline-drag-info");
+  const timelineGuide=document.createElement("span");
+  timelineGuide.className="snap-guide";
+  function clearTiming() {
+    timelineGuide.remove();timingInfo.hidden=true;
+  }
+  timelineContent.addEventListener("timeline-drag-end",clearTiming);
+  function showTiming(strip,from,to,edge) {
+    timingInfo.hidden=false;
+    timingInfo.value=formatted(from)+" 秒 → "+formatted(to)+" 秒";
+    if (edge!==null) {
+      timelineGuide.style.left=percent(edge)+"%";
+      strip.append(timelineGuide);
+    } else timelineGuide.remove();
+  }
+
+  function enableMarkerDrag(mark,strip,item,key,field) {
+    const from=key.time;
+    const [start,end]=clipBounds(item);
+    const minimum=field==="keys"&&!item.frames&&item.clipStart===undefined?0:start;
+    AnimationTimeline.dragTrack(mark,strip,{duration:project.duration,
+      adjust(_mode,delta,event){
+        if (busy) return null;
+        const result=snapDelta(item,[from],delta,strip,event);
+        const target=snap(nearest(from+result.delta,minimum,end));
+        showTiming(strip,from,target,target===snap(from+result.delta)?result.edge:null);
+        return [target];
+      },
+      position(target){mark.style.left="clamp(5px, "+percent(target)+"%, calc(100% - 5px))";},
+      reset(){mark.style.left="clamp(5px, "+percent(from)+"%, calc(100% - 5px))";clearTiming();},
+      commit(_mode,target){
+        if (busy||from===target) return;
+        if (item[field].some(other=>other!==key&&other.time===target)) {
+          message("同じ時刻にマーカーがあります。別の時刻に移動してください。",true);return;
+        }
+        pause();
+        item[field]=item[field].map(other=>other===key?{...other,time:target}:other).sort((a,b)=>a.time-b.time);
+        selectedAudio=null;selected=item.id;time=target;resetSpeech();dirty=true;render();
+      }
+    });
   }
   const clipBounds=item=>[
     item.clipStart??(item.frames?item.effectStart:item.keys[0].time),
@@ -110,7 +152,15 @@
     return AnimationTimeline.interval(strip,from,to,{duration:project.duration,...settings,
       adjust(mode,delta,event) {
         const anchors=mode==="move"?[from,to]:[mode==="start"?from:to];
-        return adjust(mode,snapDelta(item,anchors,delta,strip,event),event);
+        const result=snapDelta(item,anchors,delta,strip,event);
+        const range=adjust(mode,result.delta,event);
+        if(range) {
+          const endEdge=mode==="end";
+          const fromTime=endEdge?to:from, toTime=endEdge?range[1]:range[0];
+          const snapped=range.some(value=>Math.abs(value-(result.edge??Infinity))<.011);
+          showTiming(strip,fromTime,toTime,snapped?result.edge:null);
+        }
+        return range;
       }
     });
   }
@@ -137,6 +187,32 @@
   }
   const canSplit=(at,[from,to])=>at-from>=.01-1e-6&&to-at>=.01-1e-6;
   clipSplit.addEventListener("click",splitSelection);
+  function visualOffset(item,from,to,delta) {
+    const firstLine=Math.min(...item.lines.map(line=>line.time));
+    const lastLine=Math.max(...item.lines.map(lineEnd));
+    return snap(nearest(delta,Math.max(-from,-firstLine),Math.min(MAX_DURATION-to,MAX_DURATION-lastLine)));
+  }
+  function shiftVisualTimes(item,delta) {
+    const shift=key=>({...key,time:snap(key.time+delta)});
+    item.keys=item.keys.map(shift);
+    if (item.costumeKeys) item.costumeKeys=item.costumeKeys.map(shift);
+    item.lines=item.lines.map(shift);
+    if (item.frames) item.effectStart=snap(item.effectStart+delta);
+  }
+  $("#effect-start").addEventListener("change",event=>{
+    const item=layer(), requested=event.target.valueAsNumber;
+    if (busy||!item?.frames) return;
+    const [from,to]=clipBounds(item);
+    const delta=Number.isFinite(requested)?visualOffset(item,from,to,requested-from):0;
+    if (!delta) {event.target.value=from;return;}
+    pause();
+    shiftVisualTimes(item,delta);
+    item.clipStart=snap(from+delta);item.clipEnd=snap(to+delta);
+    project.duration=Math.max(project.duration,item.clipEnd);
+    $("#duration").value=project.duration;
+    dirty=true;render();
+  });
+
   function editVisualClip(item,strip,moveHandle) {
     const [from,to]=clipBounds(item);
     const first=item.frames?item.effectStart:item.keys[0].time;
@@ -149,19 +225,13 @@
         if (busy || to-from<.01-1e-6) return null;
         if (mode==="start") return [snap(nearest(from+delta,first,Math.min(to-.01,firstLine))),to];
         if (mode==="end") return [from,snap(nearest(to+delta,Math.max(from+.01,Math.ceil(lastLine*100-1e-6)/100),last))];
-        const offset=snap(nearest(delta,Math.max(-from,-firstLine),Math.min(MAX_DURATION-to,MAX_DURATION-lastLine)));
+        const offset=visualOffset(item,from,to,delta);
         return [snap(from+offset),snap(to+offset)];
       },
       commit(mode,start,end) {
         if (busy || start===from&&end===to) return;
         pause();
-        if (mode==="move") {
-          const delta=start-from;
-          item.keys.forEach(key=>{key.time=snap(key.time+delta);});
-          if (item.costumeKeys) item.costumeKeys=item.costumeKeys.map(key=>({...key,time:snap(key.time+delta)}));
-          item.lines.forEach(line=>{line.time=snap(line.time+delta);});
-          if (item.frames) item.effectStart=snap(item.effectStart+delta);
-        }
+        if (mode==="move") shiftVisualTimes(item,start-from);
         item.clipStart=start;item.clipEnd=end;
         project.duration=Math.max(project.duration,end);
         $("#duration").value=project.duration;
@@ -204,6 +274,7 @@
     }
     currentEdit=next;
     historyButtons();
+    renderSaveState();
   }
   function clearHistory() {past.length=0;future.length=0;currentEdit=null;}
   function walkHistory(source,other,label) {
@@ -438,6 +509,7 @@
   }
   function selectSpeech(item,line) {
     selected = item.id;
+    inspectedLayer=item.id;inspectorMode="speech";
     lineSelection = line.id;
     jump(line.time);
     $("#speech-text").value = line.text;
@@ -544,7 +616,7 @@
   function syncCostumes(item) {
     const index=item?costumeAt(item,time):0;
     $("#vector-edit").disabled=busy||!editableCostume(index?item?.costumes?.[index-1]:item);
-    costumeEditor.hidden=!item||Boolean(item.effect)||expandedCostumes!==item.id;
+    costumeEditor.hidden=!item||Boolean(item.effect)||inspectorMode!=="costume";
     if (costumeEditor.hidden) return;
     const items=[item,...(item.costumes||[])];
     costumePicker.replaceChildren(...items.map((art,index)=>new Option(art.name,index)));
@@ -619,9 +691,26 @@
     dirty=true;render();
   });
 
+  const inspectorTabs=[...document.querySelectorAll("[data-inspector]")];
+  inspectorTabs.forEach(tab=>tab.addEventListener("click",()=>{
+    inspectorMode=tab.dataset.inspector;
+    inspector();
+  }));
   function inspector() {
     const item = layer();
-    $("#inspector").hidden = !item;
+    if (item?.id!==inspectedLayer) {
+      if(inspectedLayer!==null && item) inspectorMode="motion";
+      inspectedLayer=item?.id??null;
+    }
+    if (item?.effect&&inspectorMode==="costume") inspectorMode="motion";
+    $("#inspector-heading").textContent=item?.name??"素材の設定";
+    $("#inspector-tabs").hidden=!item;
+    inspectorTabs.forEach(tab=>{
+      tab.hidden=Boolean(item?.effect)&&tab.dataset.inspector==="costume";
+      tab.setAttribute("aria-pressed",String(tab.dataset.inspector===inspectorMode));
+    });
+    $("#inspector").hidden=!item||inspectorMode!=="motion";
+    $("#speech-editor").hidden=!item||inspectorMode!=="speech";
     $("#no-selection").hidden = Boolean(item);
     syncCostumes(item);
     $("#effect-settings").hidden = !item?.effect;
@@ -630,8 +719,8 @@
       button.disabled=busy;
       button.setAttribute("aria-pressed",String(Boolean(item?.[button.dataset.layerFlip])));
     }
-    const color=$("#effect-color"), duration=$("#effect-duration");
-    color.disabled=duration.disabled=busy;
+    const color=$("#effect-color"), duration=$("#effect-duration"), start=$("#effect-start");
+    color.disabled=duration.disabled=start.disabled=busy;
     $("#effect-tilt").hidden=!item?.effectTilt;
     for (const control of tiltControls) {
       control.disabled=busy;
@@ -645,6 +734,9 @@
       color.value=item.effectColor;
       duration.max=snap(MAX_DURATION-item.effectStart);
       duration.value=item.effectDuration;
+      const [from,to]=clipBounds(item);
+      start.max=snap(MAX_DURATION-to+from);
+      start.value=from;
     }
     if (!item) return;
     if (document.activeElement !== $("#layer-name")) $("#layer-name").value = item.name;
@@ -662,10 +754,8 @@
     $("#remove-key").disabled = !current || item.keys.length < 2;
   }
   function render() {
-    $("#costume-parking").append(costumeEditor);
     $("#layers").replaceChildren();
     const item = layer();
-    $("#speech-editor").hidden = !item;
     $("#speech-add").textContent = lineSelection ? "セリフを更新" : "セリフを追加";
     $("#speech-new").hidden = !lineSelection;
     $("#speech-list").replaceChildren();
@@ -699,21 +789,15 @@
       thumb.alt = "";
       const label=document.createElement("span");
       label.textContent=item.name;
-      const choice=button("","layer",()=>{
-        if (!item.effect) expandedCostumes=expandedCostumes===item.id&&selected===item.id?null:item.id;
-        choose(item);
-      });
-      if (!item.effect) {
-        choice.setAttribute("aria-expanded",String(expandedCostumes===item.id&&selected===item.id));
-        choice.setAttribute("aria-controls","costume-editor");
-      }
+      const choice=button("","layer",()=>choose(item));
       choice.setAttribute("aria-pressed",String(item.id===selected));
       choice.append(thumb,label);
       const li=document.createElement("li");
       li.append(choice);
-      if (!item.effect&&item.id===selected&&item.id===expandedCostumes) li.append(costumeEditor);
+
       $("#layers").append(li);
       const row=document.createElement("div"); row.className="track";
+      row.classList.toggle("track-selected",item.id===selected);
       const name=button(item.name,"track-name",() => choose(item));
       name.title=item.name;
       name.setAttribute("aria-pressed",String(item.id===selected));
@@ -748,6 +832,7 @@
         marker.title=item.name+" · "+formatted(key.time)+" 秒"
           +(key.easing&&key.easing!=="linear"&&Object.hasOwn(easings,key.easing)?" · "+easings[key.easing].label:"");
         marker.setAttribute("aria-label",marker.title);
+        enableMarkerDrag(marker,strip,item,key,"keys");
         strip.append(marker);
       }
       for (const key of item.costumeKeys||[]) {
@@ -759,6 +844,7 @@
         mark.title=formatted(key.time)+" 秒 · コスチューム · "+name;
         mark.setAttribute("aria-label",mark.title);
         mark.style.left="clamp(5px, "+percent(key.time)+"%, calc(100% - 5px))";
+        enableMarkerDrag(mark,strip,item,key,"costumeKeys");
         strip.append(mark);
       }
       for (const line of item.lines) {
@@ -964,34 +1050,7 @@
       return await makeLayer(c,file.name.replace(/\.[^.]+$/,"") || "画像",[{...defaults,time:at}]);
     } finally { URL.revokeObjectURL(source); }
   }
-  async function loadDemo() {
-    pause();
-    const ring=makeCanvas(100,100), a=ring.getContext("2d");
-    a.lineWidth=9; a.strokeStyle="#bea9ff";
-    a.beginPath(); a.arc(50,50,38,0,Math.PI*2); a.stroke();
-    a.fillStyle="#eee7ff";
-    a.beginPath(); a.arc(50,50,13,0,Math.PI*2); a.fill();
-    const tile=makeCanvas(88,88), b=tile.getContext("2d");
-    b.fillStyle="#71e1c7"; b.beginPath(); b.roundRect(7,7,74,74,19); b.fill();
-    b.fillStyle="#163f40";
-    b.beginPath(); b.arc(44,44,14,0,Math.PI*2); b.fill();
-    const state=(time,x,y,extra={}) => ({...defaults,time,x,y,...extra});
-    project.layers=await Promise.all([
-      makeLayer(ring,"紫のリング",[state(0,-145,33),state(2.8,118,47,{scale:117}),state(5.2,94,-64)]),
-      makeLayer(tile,"緑のタイル",[state(1.4,-117,-82,{angle:-20,opacity:18,scale:70}),
-        state(3.1,28,14,{angle:90}),state(6,135,-54,{angle:210,opacity:90,scale:86})])
-    ]);
-    project.duration=6;
-    project.audio=[];
-    project.scenes=[];
-    clearHistory();
-    $("#duration").value="6";
-    project.layers[0].lines = [{id:++lineIdentity,time:0.25,hold:1,voice:1,text:"こんにちは！"}];
-    project.layers[1].lines = [{id:++lineIdentity,time:2.2,hold:1,voice:2,text:"よろしくね。"}];
-    selected=project.layers[0].id; time=0; dirty=false;activeDraft=null;
-    resetSpeech();
-    render();
-  }
+
   function changeOrder(direction) {
     const index=project.layers.indexOf(layer());
     const neighbor=index+direction;
@@ -1056,14 +1115,8 @@
   },{passive:false});
   $("#seek").addEventListener("input",(e) => jump(+e.target.value));
   $("#play").addEventListener("click",play);
-  $("#demo").addEventListener("click",async () => {
-    if (busy || (dirty && !window.confirm("編集中の内容をサンプルに置き換えますか？"))) return;
-    busy=true; render();
-    try { await loadDemo(); message("サンプルを開きました。"); }
-    catch (error) { message(error.message,true); }
-    finally {busy=false; render();}
-  });
-  $("#background").addEventListener("input",() => {dirty=true; paint();});
+
+  $("#background").addEventListener("input",() => {dirty=true;renderSaveState();paint();});
   $("#background").addEventListener("change",checkpoint);
   for (const preset of globalThis.StudioBackdrops || []) {
     addBackdrop({...preset,preset:true,url:"data:image/svg+xml;base64,"+preset.base64});
@@ -1096,9 +1149,19 @@
       else message(files.length+" 枚の背景画像を追加しました。");
     } finally {busy=false; render();}
   });
+  function renderSaveState() {
+    const clock=savedAt?new Date(savedAt).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"}):"";
+    $("#save-state").textContent=dirty?"未保存の変更あり":savedAt
+      ?(savedFile?"編集ファイル保存済み ":"保存済み ")+clock:"";
+  }
+  window.addEventListener("beforeunload",event=>{
+    if (!dirty) return;
+    event.preventDefault();
+    event.returnValue="";
+  });
   function renderDraftControls() {
     draftSave.disabled=draftList.disabled=busy||backdropLoading;
-    draftSave.textContent=activeDraft ? "一時保存を更新" : "一時保存";
+    draftSave.textContent=activeDraft?"このブラウザの保存を更新":"このブラウザに保存";
   }
   function draftSnapshot() {
     return {
@@ -1167,6 +1230,7 @@
     selectedAudio=null;
     project.duration=data.duration;
     $("#title").value=data.title;
+    inspectorMode="motion";
     $("#duration").value=data.duration;
     selected=layers.some(item=>item.id===data.selected)?data.selected:null;
     identity=Math.max(0,...layers.map(item=>item.id));
@@ -1186,6 +1250,7 @@
     $("#draft-empty").hidden=Boolean(drafts.length)||busy;
     $("#draft-close").disabled=busy;
     $("#draft-save-new").disabled=busy;
+    $("#project-download").disabled=$("#project-upload").disabled=busy;
     for(const item of drafts) {
       const row=document.createElement("li");
       row.className="draft-entry";
@@ -1204,6 +1269,8 @@
         withDraft(async()=>{
           await restoreDraft(await AnimationDraft.load(item.id));
           activeDraft=item.id;
+          savedAt=item.savedAt;
+          savedFile=false;
           draftDialog.close();
           draftMessage(name.textContent+" を読み込みました。");
         });
@@ -1212,7 +1279,9 @@
         if(!window.confirm("「"+name.textContent+"」の一時保存を削除しますか？"))return;
         withDraft(async()=>{
           await AnimationDraft.remove(item.id);
-          if(activeDraft===item.id)activeDraft=null;
+          if(activeDraft===item.id) {
+            activeDraft=null;savedAt=null;savedFile=false;dirty=true;
+          }
           drafts=drafts.filter(row=>row.id!==item.id);
           draftMessage(name.textContent+" の一時保存を削除しました。");
         });
@@ -1246,7 +1315,7 @@
   }
   async function storeDraft(id) {
     const row=await AnimationDraft.save(draftSnapshot(),id);
-    activeDraft=row.id;
+    activeDraft=row.id;savedAt=row.savedAt;savedFile=false;
     drafts=[row,...drafts.filter(item=>item.id!==row.id)];
     dirty=false;
     draftMessage(id?"一時保存を更新しました。":"作品を一時保存しました。");
@@ -1254,6 +1323,24 @@
   draftSave.addEventListener("click",()=>withDraft(()=>storeDraft(activeDraft)));
   $("#draft-save-new").addEventListener("click",()=>withDraft(()=>storeDraft(null)));
   $("#draft-close").addEventListener("click",()=>draftDialog.close());
+  $("#project-download").addEventListener("click",()=>withDraft(async()=>{
+    const snapshot=draftSnapshot();
+    const file=await AnimationProjectFile.pack(snapshot);
+    const name=(snapshot.title.trim()||"アニメーション").replace(/[<>:"/\\|?*]/g,"_");
+    save(file,name+".sfm.json");
+    draftMessage("編集ファイルを書き出しました。");
+  }));
+  $("#project-upload").addEventListener("change",event=>{
+    const file=event.target.files[0];
+    event.target.value="";
+    if (!file || (dirty&&!window.confirm("現在の編集をファイルの作品に置き換えますか？"))) return;
+    withDraft(async()=>{
+      await restoreDraft(await AnimationProjectFile.unpack(file));
+      activeDraft=null;savedAt=Date.now();savedFile=true;
+      draftDialog.close();
+      draftMessage("編集ファイルを読み込みました。");
+    });
+  });
   draftDialog.addEventListener("cancel",event=>{if(busy)event.preventDefault();});
   draftList.addEventListener("click",()=>{
     if(busy||backdropLoading)return;
@@ -1263,6 +1350,7 @@
     renderDraftList();
     withDraft(async()=>{drafts=await AnimationDraft.list();});
   });
+  $("#title").addEventListener("input",()=>{dirty=true;renderSaveState();});
   $("#title").addEventListener("change",() => {dirty=true;checkpoint();});
   $("#duration").addEventListener("change",(e) => {
     pause();

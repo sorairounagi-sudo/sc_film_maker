@@ -34,7 +34,7 @@ input[type=color]{width:32px;height:30px;border:1px solid var(--line);border-rad
 .transport{padding:10px 12px;border-top:1px solid var(--line);display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px}
 .transport output{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.84rem;min-width:76px;text-align:right}
 .props{display:grid;grid-template-columns:1fr 1fr;gap:9px}.props label,.name-field{color:var(--muted);font-size:.86rem;display:grid;gap:3px}.name-field{margin-bottom:10px}
-.costume-editor[hidden]{display:none}.layers .costume-editor{margin:4px 0 7px 9px}.costume-editor{border:1px solid var(--line);border-radius:7px;margin:0 0 9px;padding:8px;min-width:0}.costume-source{margin-bottom:6px}.costume-source .file-label{padding:4px 7px}.costume-editor legend,.costume-editor label{font-size:.86rem;color:var(--muted)}.costume-editor select{width:100%;margin:4px 0 7px;padding:5px;background:#111318;color:var(--text);border:1px solid var(--line);border-radius:5px}.costume-editor .side-footer button{padding:4px 7px}.track-strip .costume-mark{position:absolute;top:2px;width:9px;height:9px;border:0;border-radius:50%;padding:0;transform:translateX(-50%);background:#ffc978;z-index:3}.track-strip .costume-mark[aria-current=true]{outline:1px solid white}
+.costume-editor[hidden]{display:none}.costume-editor{border:1px solid var(--line);border-radius:7px;margin:0 0 9px;padding:8px;min-width:0}.costume-source{margin-bottom:6px}.costume-source .file-label{padding:4px 7px}.costume-editor legend,.costume-editor label{font-size:.86rem;color:var(--muted)}.costume-editor select{width:100%;margin:4px 0 7px;padding:5px;background:#111318;color:var(--text);border:1px solid var(--line);border-radius:5px}.costume-editor .side-footer button{padding:4px 7px}.track-strip .costume-mark{position:absolute;top:2px;width:9px;height:9px;border:0;border-radius:50%;padding:0;transform:translateX(-50%);background:#ffc978;z-index:3}.track-strip .costume-mark[aria-current=true]{outline:1px solid white}
 .effect-settings{display:grid;gap:6px;margin-bottom:10px}.effect-settings[hidden]{display:none}.effect-settings label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.86rem}.effect-settings input[type=number]{width:76px}.effect-tilt{border:0;margin:2px 0 0;padding:0;min-width:0;color:var(--muted);font-size:.86rem}.effect-tilt label{display:grid;grid-template-columns:2.6em minmax(0,1fr) 3.2em;gap:5px;margin-top:4px}.effect-tilt output{text-align:right;font-variant-numeric:tabular-nums}
 .layer-flips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:8px}.layer-flips[hidden]{display:none}.layer-flips button[aria-pressed=true]{border-color:var(--cyan);background:#223a38}
 .props .check{display:flex;align-items:center;gap:6px}.key-easing{display:grid;gap:3px;color:var(--muted);font-size:.86rem;margin-top:8px}.key-easing select{background:#111318;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:6px}.key-easing select:disabled{opacity:.48}.key-actions{display:flex;flex-wrap:wrap;gap:6px;padding-top:12px}
@@ -77,16 +77,17 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
 .draft-entry{display:grid;grid-template-columns:minmax(120px,1fr) auto;align-items:center;gap:8px;background:#20232a;border:1px solid var(--line);border-radius:6px;padding:8px}.draft-entry .muted{margin:0}.draft-entry strong{overflow-wrap:anywhere}.draft-entry .actions{flex-wrap:wrap}
 .editor-dialog .muted{margin:8px 0}
 .audio-row>div:last-child{display:flex;gap:5px}
+.inspector-tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px}.inspector-tabs[hidden]{display:none}.inspector-tabs button{padding:4px 7px}.inspector-tabs button[aria-pressed=true]{border-color:var(--cyan);color:var(--cyan)}.save-state{color:var(--muted);font-size:.8rem}.timeline-drag-info{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:10;pointer-events:none;padding:6px 12px;background:var(--panel);border:1px solid var(--cyan);border-radius:6px;color:var(--cyan);font-size:.84rem}.track-selected .track-strip{outline:1px solid var(--cyan);outline-offset:-1px}.timeline-drag-info[hidden]{display:none}.snap-guide{position:absolute;top:0;bottom:0;width:2px;background:var(--cyan);z-index:4;pointer-events:none}.track-strip .mark,.track-strip .costume-mark{cursor:grab;touch-action:none}.track-strip .mark:active,.track-strip .costume-mark:active{cursor:grabbing}.track-name[aria-pressed=true]{outline:1px solid var(--cyan);outline-offset:-1px}
 #status{min-height:24px;margin:10px 2px 0;color:var(--muted);font-size:.85rem}#status.error{color:#ffadab}
 @media(max-width:970px){.workspace{grid-template-columns:174px minmax(235px,1fr) 192px}.side-body{padding:9px}.stage-wrap{padding:10px}}
 @media(max-width:730px){.workspace{grid-template-columns:1fr 1fr}.preview{grid-column:1/-1;grid-row:1}.stage-wrap{min-height:0}.ruler,.track{grid-template-columns:93px minmax(0,1fr)}header{flex-wrap:wrap}header .actions{justify-content:flex-start}.actions{flex-wrap:wrap}}
 </style>
-<script defer src="voice-data.js"></script><script defer src="backdrop-data.js"></script><script defer src="engine.js"></script><script defer src="timeline.js"></script><script defer src="effects.js"></script><script defer src="vector-templates.js"></script><script defer src="vector-path.js"></script><script defer src="vector-editor.js"></script><script defer src="audio-trim.js"></script><script defer src="audio-track.js"></script><script defer src="draft-storage.js"></script><script defer src="app.js"></script>
+<script defer src="voice-data.js"></script><script defer src="backdrop-data.js"></script><script defer src="engine.js"></script><script defer src="timeline.js"></script><script defer src="effects.js"></script><script defer src="vector-templates.js"></script><script defer src="vector-path.js"></script><script defer src="vector-editor.js"></script><script defer src="audio-trim.js"></script><script defer src="audio-track.js"></script><script defer src="draft-storage.js"></script><script defer src="project-file.js"></script><script defer src="app.js"></script>
 </head>
 <body>
 <header>
   <div class="identity"><span class="logo" aria-hidden="true">◇</span><h1>スクラッチフィルムメーカー</h1><a class="author-link" href="https://scratch.mit.edu/users/Gobo_okiba/" target="_blank" rel="noopener noreferrer">作者:@gobo_okibaのプロフィールへ移動</a></div>
-  <div class="actions"><button id="undo" type="button" disabled>元に戻す</button><button id="redo" type="button" disabled>やり直す</button><button id="draft-save" type="button">一時保存</button><button id="draft-list" type="button">一時保存一覧</button><button id="demo" type="button">サンプル</button><button id="export" class="primary" type="button">.sb3 に書き出す</button></div>
+  <div class="actions"><button id="undo" type="button" disabled>元に戻す</button><button id="redo" type="button" disabled>やり直す</button><button id="draft-save" type="button">このブラウザに保存</button><button id="draft-list" type="button">保存した作品</button><span id="save-state" class="save-state" role="status"></span><button id="export" class="primary" type="button">.sb3 に書き出す</button></div>
 </header>
 <main>
   <div class="projectbar">
@@ -111,17 +112,6 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
           <button id="effect-add" type="button" aria-label="エフェクトを追加">追加</button>
         </div>
         <ul class="layers" id="layers"></ul>
-        <div id="costume-parking" hidden>
-          <fieldset id="costume-editor" class="costume-editor" hidden>
-            <legend>コスチューム</legend>
-            <div class="side-footer costume-source">
-              <label class="file-label">画像を追加<input id="costume-files" class="visually-hidden" type="file" accept="image/*" multiple></label>
-              <button type="button" id="costume-draw">図形を描く</button>
-            </div>
-            <label>切り替え先 <select id="costume-picker"></select></label>
-            <div class="side-footer"><button type="button" id="costume-set">再生位置で切り替え</button><button type="button" id="costume-clear">切り替えを削除</button><button type="button" id="costume-edit">図形を編集</button></div>
-          </fieldset>
-        </div>
         <p id="empty-layers" class="muted">画像やエフェクトを追加して編集を始めます。</p>
         <div class="side-footer"><button id="image-copy" type="button" disabled>コピー</button><button id="image-paste" type="button" disabled>貼り付け</button><button id="back" type="button">背面へ</button><button id="front" type="button">前面へ</button><button id="remove" type="button">削除</button></div>
       </div>
@@ -137,14 +127,20 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
       <p id="stage-help" class="stage-help">画像をドラッグして移動、ホイールで回転</p>
     </section>
     <section class="panel">
-      <h2>キーフレーム</h2>
+      <h2 id="inspector-heading">素材の設定</h2>
       <div class="side-body">
         <p id="no-selection" class="muted">素材を選ぶと、位置や大きさを設定できます。</p>
+        <div id="inspector-tabs" class="inspector-tabs" role="group" aria-label="素材の設定" hidden>
+          <button type="button" data-inspector="motion">動き</button>
+          <button type="button" data-inspector="costume">コスチューム</button>
+          <button type="button" data-inspector="speech">セリフ</button>
+        </div>
         <fieldset id="inspector" style="border:0;padding:0;margin:0;min-width:0" hidden>
           <label class="name-field">素材名 <input id="layer-name" type="text" maxlength="64"></label>
 
           <div id="effect-settings" class="effect-settings" hidden>
             <label><span id="effect-color-label">エフェクトの色</span><input id="effect-color" type="color"></label>
+            <label>開始時刻 <input id="effect-start" type="number" min="0" step="0.01"> 秒</label>
             <label>表示時間 <input id="effect-duration" type="number" min="0.1" max="600" step="0.01"> 秒</label>
             <fieldset class="effect-tilt" id="effect-tilt" hidden>
               <legend>立体角度</legend>
@@ -168,6 +164,15 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
           <label class="key-easing">次のキーまでの動き <select id="key-easing"></select></label>
           <div class="key-actions"><button id="add-key" type="button">位置に追加</button><button id="remove-key" type="button">削除</button></div>
         </fieldset>
+          <fieldset id="costume-editor" class="costume-editor" hidden>
+            <legend>コスチューム</legend>
+            <div class="side-footer costume-source">
+              <label class="file-label">画像を追加<input id="costume-files" class="visually-hidden" type="file" accept="image/*" multiple></label>
+              <button type="button" id="costume-draw">図形を描く</button>
+            </div>
+            <label>切り替え先 <select id="costume-picker"></select></label>
+            <div class="side-footer"><button type="button" id="costume-set">再生位置で切り替え</button><button type="button" id="costume-clear">切り替えを削除</button><button type="button" id="costume-edit">図形を編集</button></div>
+          </fieldset>
         <section id="speech-editor" class="speech-form" aria-labelledby="speech-heading" hidden>
           <strong id="speech-heading">セリフ</strong>
           <label>文章 <textarea id="speech-text" rows="2" maxlength="240" placeholder="こんにちは！"></textarea></label>
@@ -190,6 +195,7 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
         <button id="clip-split" type="button" disabled>再生位置で分割</button>
       </div>
     </div>
+    <output id="timeline-drag-info" class="timeline-drag-info" hidden></output>
     <div class="scene-controls">
       <label>背景 <select id="scene-backdrop" aria-label="場面の背景"></select></label>
       <label>色 <input id="scene-color" type="color" value="#20243a" aria-label="場面の下地色"></label>
@@ -298,11 +304,13 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
   </div>
 </dialog>
 <dialog id="draft-dialog" class="editor-dialog" aria-labelledby="draft-title">
-  <h2 id="draft-title">一時保存一覧</h2>
+  <h2 id="draft-title">保存した作品</h2>
   <p id="draft-empty" class="muted">一時保存した作品はありません。</p>
   <ul id="draft-entries" class="draft-entries"></ul>
   <p id="draft-dialog-status" class="muted" role="status"></p>
   <div class="editor-footer">
+    <button id="project-download" type="button">編集ファイルを書き出す</button>
+    <label class="file-label">編集ファイルを読み込む<input id="project-upload" class="visually-hidden" type="file" accept=".json,application/json"></label>
     <button id="draft-close" type="button">閉じる</button>
     <button id="draft-save-new" type="button" class="primary">現在の作品を新規保存</button>
   </div>
