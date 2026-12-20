@@ -62,7 +62,7 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
 .editor-dialog::backdrop{background:#0009}.editor-dialog h2{margin:0;font-size:1.04rem}
 .editor-toolbar,.editor-footer,.editor-fields{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.editor-toolbar{margin:12px 0}.editor-footer{margin-top:12px;justify-content:flex-end}.editor-fields{padding-top:8px}
 .editor-fields label{display:flex;gap:5px;align-items:center;color:var(--muted);font-size:.87rem}.editor-fields input[type=number]{width:68px}.editor-fields input[type=text]{width:140px}
-.editor-toolbar button[aria-pressed=true]{border-color:var(--accent);background:#362b50}.vector-tools{margin:0 0 8px}.vector-tools button{padding-inline:9px}
+.editor-toolbar button[aria-pressed=true]{border-color:var(--accent);background:#362b50}.material-tools{display:flex;gap:7px;margin:0 0 8px}.material-tool{position:relative}.material-icon{display:grid;place-items:center;width:42px;height:40px;padding:0;font-size:1.2rem}.material-tool:focus-within .file-label{outline:2px solid var(--accent);outline-offset:2px}.material-tip{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:5;pointer-events:none;padding:4px 7px;border:1px solid var(--line);border-radius:5px;background:#111318;color:var(--text);font-size:.75rem;white-space:nowrap}.material-tool:last-child .material-tip{left:auto;right:0}.material-tool:hover .material-tip,.material-tool:focus-within .material-tip{display:block}
 #vector-stage,#audio-wave{display:block;width:100%;border:1px solid var(--line);border-radius:6px;touch-action:none}
 #vector-stage{height:min(51vh,450px);background:repeating-conic-gradient(#282c36 0% 25%,#222630 0% 50%) 0 0/20px 20px;cursor:crosshair}
 #audio-wave{height:auto;cursor:ew-resize}
@@ -105,8 +105,20 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
     <section class="panel">
       <h2>素材</h2>
       <div class="side-body">
-        <label class="file-label">＋ 画像を追加<input id="images" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml" multiple></label>
-        <div class="side-footer vector-tools"><button id="vector-new" type="button">図形を描く</button><button id="vector-edit" type="button" disabled>図形を編集</button></div>
+        <div class="material-tools" role="group" aria-label="素材の作成と編集">
+          <div class="material-tool">
+            <label class="file-label material-icon" for="images"><span aria-hidden="true">🖼️</span><input id="images" aria-label="画像を追加" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml" multiple></label>
+            <span class="material-tip" aria-hidden="true">画像を追加</span>
+          </div>
+          <div class="material-tool">
+            <button class="material-icon" id="vector-new" type="button" aria-label="図形を描く">🎨</button>
+            <span class="material-tip" aria-hidden="true">図形を描く</span>
+          </div>
+          <div class="material-tool">
+            <button class="material-icon" id="vector-edit" type="button" aria-label="図形を編集" disabled>✏️</button>
+            <span class="material-tip" aria-hidden="true">図形を編集</span>
+          </div>
+        </div>
         <div class="effect-picker">
           <label>エフェクト <select id="effect-select"></select></label>
           <button id="effect-add" type="button" aria-label="エフェクトを追加">追加</button>
