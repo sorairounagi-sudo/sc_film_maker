@@ -63,10 +63,11 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
 .editor-toolbar,.editor-footer,.editor-fields{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.editor-toolbar{margin:12px 0}.editor-footer{margin-top:12px;justify-content:flex-end}.editor-fields{padding-top:8px}
 .editor-fields label{display:flex;gap:5px;align-items:center;color:var(--muted);font-size:.87rem}.editor-fields input[type=number]{width:68px}.editor-fields input[type=text]{width:140px}
 .editor-toolbar button[aria-pressed=true]{border-color:var(--accent);background:#362b50}.material-tools{display:flex;gap:7px;margin:0 0 8px}.material-tool{position:relative}.material-icon{display:grid;place-items:center;width:42px;height:40px;padding:0;font-size:1.2rem}.material-tool:focus-within .file-label{outline:2px solid var(--accent);outline-offset:2px}.material-tip{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:5;pointer-events:none;padding:4px 7px;border:1px solid var(--line);border-radius:5px;background:#111318;color:var(--text);font-size:.75rem;white-space:nowrap}.material-tool:last-child .material-tip{left:auto;right:0}.material-tool:hover .material-tip,.material-tool:focus-within .material-tip{display:block}
+#vector-dialog{margin:12px auto;scrollbar-gutter:stable;overflow-anchor:none}
 #vector-stage,#audio-wave{display:block;width:100%;border:1px solid var(--line);border-radius:6px;touch-action:none}
 #vector-stage{height:min(51vh,450px);background:repeating-conic-gradient(#282c36 0% 25%,#222630 0% 50%) 0 0/20px 20px;cursor:crosshair}
 #audio-wave{height:auto;cursor:ew-resize}
-.vector-paint{border-top:1px solid var(--line);margin-top:9px;padding-top:9px}.vector-paint select{background:#111318;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:4px 6px}.vector-paint [hidden],.vector-text[hidden]{display:none}.vector-text textarea{min-height:42px;width:min(360px,55vw);background:#111318;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:5px;font:inherit}
+.vector-paint{border-top:1px solid var(--line);margin-top:9px;padding-top:9px}.editor-dialog select{background:#111318;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:4px 6px}.vector-paint [hidden],.vector-text[hidden]{display:none}.vector-text textarea{min-height:42px;width:min(360px,55vw);background:#111318;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:5px;font:inherit}
 .node-tools{padding:7px 0;border-top:1px solid var(--line)}.node-tools[hidden]{display:none}.node-tools label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:.87rem}.node-tools input{width:74px}.node-tools button[aria-pressed=true]{border-color:var(--cyan)}
 .group-tools{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px}.group-tools button[aria-pressed=true]{border-color:var(--cyan)}.group-tools button{padding:5px 9px}
 .vector-library{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 4px}
@@ -245,6 +246,12 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
     <button type="button" data-vector-tool="ellipse" aria-pressed="false">円・楕円</button>
     <button type="button" data-vector-tool="line" aria-pressed="false">線</button>
     <button type="button" data-vector-tool="text" aria-pressed="false">文字</button>
+    <button type="button" data-vector-tool="bucket">塗りつぶし</button>
+    <button type="button" data-vector-tool="picker">スポイト</button>
+    <select id="vector-pick-target" aria-label="スポイトの適用先">
+      <option value="vector-color">塗り</option><option value="vector-color-end">塗りの終点</option>
+      <option value="vector-stroke-color">枠線</option><option value="vector-stroke-end">枠線の終点</option>
+    </select>
     <button type="button" id="vector-nodes" aria-pressed="false" disabled>ノード編集</button>
     <button type="button" id="vector-delete" disabled>図形を削除</button>
   </div>
@@ -254,6 +261,10 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
     <button type="button" id="vector-select-all">すべて選択</button>
     <button type="button" id="vector-copy" disabled>コピー</button>
     <button type="button" id="vector-paste" disabled>貼り付け</button>
+    <button type="button" data-order="front">最前面へ</button>
+    <button type="button" data-order="forward">一つ前へ</button>
+    <button type="button" data-order="backward">一つ後ろへ</button>
+    <button type="button" data-order="back">最背面へ</button>
     <button type="button" id="vector-group" disabled>グループ化</button>
     <button type="button" id="vector-ungroup" disabled>グループ解除</button>
     <button type="button" data-vector-flip="x" disabled>左右反転</button>
@@ -262,6 +273,8 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
   <div id="vector-node-tools" class="editor-toolbar node-tools" hidden>
     <button type="button" id="vector-node-add" aria-pressed="false">ノードを追加</button>
     <button type="button" id="vector-node-delete" disabled>ノードを削除</button>
+    <button type="button" id="vector-smooth">滑らかな点</button>
+    <button type="button" id="vector-point">角の点</button>
     <button type="button" id="vector-edge-curve" disabled>曲線にする</button>
     <label>区間の角度 ° <input id="vector-edge-angle" type="number" min="-180" max="180" step="0.1" disabled></label>
   </div>
@@ -277,7 +290,7 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
     <label>傾き ° <input type="number" data-vector-field="skew" min="-70" max="70" step="1"></label>
   </div>
   <div class="editor-fields vector-paint">
-    <label>塗り <select id="vector-fill"><option value="solid">単色</option><option value="gradient">グラデーション</option></select></label>
+    <label>塗り <select id="vector-fill"><option value="solid">単色</option><option value="gradient">線形グラデーション</option><option value="radial">放射状グラデーション</option></select></label>
     <label>色 <input type="color" id="vector-color" value="#af9aff"></label>
     <label data-gradient-field hidden>終点色 <input type="color" id="vector-color-end" value="#71e1c7"></label>
     <label data-gradient-field hidden>始点の不透明度 % <input type="number" id="vector-fill-start-opacity" min="0" max="100" step="1" value="100"></label>
@@ -286,7 +299,7 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
     <label>不透明度 % <input type="number" id="vector-opacity" min="0" max="100" step="1" value="100"></label>
   </div>
   <div class="editor-fields vector-paint" aria-label="枠線">
-    <label>枠線の種類 <select id="vector-stroke-fill" disabled><option value="solid">単色</option><option value="gradient">グラデーション</option></select></label>
+    <label>枠線の種類 <select id="vector-stroke-fill" disabled><option value="solid">単色</option><option value="gradient">線形グラデーション</option><option value="radial">放射状グラデーション</option></select></label>
     <label>枠線の色 <input type="color" id="vector-stroke-color" value="#202331" disabled></label>
     <label data-stroke-gradient-field hidden>枠線の終点色 <input type="color" id="vector-stroke-end" value="#71e1c7" disabled></label>
     <label data-stroke-gradient-field hidden>枠線の方向 ° <input type="number" id="vector-stroke-angle" min="-360" max="360" step="1" value="0" disabled></label>
@@ -297,6 +310,11 @@ button.speech-mark{position:absolute;z-index:3;top:25px;width:12px;height:8px;bo
   </div>
   <div id="vector-text-fields" class="editor-fields vector-text" hidden>
     <label>文字 <textarea id="vector-text" rows="2" maxlength="240"></textarea></label>
+    <label>書体 <select id="vector-font">
+      <option value="outline">標準（輪郭）</option><option value="sans-serif">ゴシック</option>
+      <option value="serif">明朝</option><option value="monospace">等幅</option>
+      <option value="cursive">筆記体</option><option value="fantasy">装飾</option>
+    </select></label>
     <label>文字サイズ <input type="number" id="vector-text-size" min="6" max="80" step="1" value="24"></label>
   </div>
   <p id="vector-error" class="muted" role="status"></p>

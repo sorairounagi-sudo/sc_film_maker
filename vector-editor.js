@@ -32,14 +32,18 @@
     if (s.tool!=="text") return [s.w,s.h];
     return [s.w,textLayout(s).height];
   }
+  const fontMeasure=document.createElement("canvas").getContext("2d");
+  const fonts=new Set(["sans-serif","serif","monospace","cursive","fantasy"]);
   function textLayout(s) {
     const size=s.size || 24, rowHeight=size*1.17;
+    const systemFont=fonts.has(s.font);
+    if(systemFont) fontMeasure.font=size+"px "+s.font;
     let x=0, row=0;
     const items=[];
     for (const char of s.text || "文字") {
       if (char==="\n") { x=0; row++; continue; }
-      const glyph=glyphs?.[char.codePointAt(0)];
-      const advance=glyph ? glyph[0]*size/1000 : size;
+      const glyph=!systemFont&&glyphs?.[char.codePointAt(0)];
+      const advance=systemFont ? fontMeasure.measureText(char).width : glyph ? glyph[0]*size/1000 : size;
       if (x>0 && x+advance>s.w) { x=0; row++; }
       items.push({char,x:s.x+x,y:s.y+size+row*rowHeight,glyph});
       x+=advance;
@@ -115,7 +119,7 @@
   function paint(s,id,defs,outlineTransform=null) {
     if (s.fill==="solid") return s.color;
     return gradientPaint(s,id,defs,{
-      start:s.color,end:s.endColor,angle:s.gradientAngle,startOpacity:s.fillStartOpacity,endOpacity:s.fillEndOpacity
+      radial:s.fill==="radial",start:s.color,end:s.endColor,angle:s.gradientAngle,startOpacity:s.fillStartOpacity,endOpacity:s.fillEndOpacity
     },outlineTransform);
   }
   function gradientPaint(s,id,defs,colors,outlineTransform=null) {
@@ -128,7 +132,12 @@
       ends.x1=(ends.x1-x)/k; ends.x2=(ends.x2-x)/k;
       ends.y1=(y-ends.y1)/k; ends.y2=(y-ends.y2)/k;
     }
-    const gradient=piece("linearGradient",{id,gradientUnits:"userSpaceOnUse",...ends});
+    const radius=Math.max(0.5,Math.max(w,h)/2);
+    const circle=outlineTransform ? {
+      cx:(x-outlineTransform.x)/outlineTransform.k,cy:(outlineTransform.y-y)/outlineTransform.k,r:radius/outlineTransform.k
+    } : {cx:x,cy:y,r:radius};
+    const gradient=piece(colors.radial?"radialGradient":"linearGradient",
+      {id,gradientUnits:"userSpaceOnUse",...(colors.radial?circle:ends)});
     gradient.append(
       piece("stop",{offset:"0%","stop-color":colors.start,"stop-opacity":(colors.startOpacity??100)/100}),
       piece("stop",{offset:"100%","stop-color":colors.end,"stop-opacity":(colors.endOpacity??100)/100})
@@ -319,18 +328,31 @@
       ?[preserve(content,rootStyle)]:content.map(el=>editablePrimitive(el,fit)||preserve([el]));
     return {svg:svg(shapes),shapes,width:WIDTH,height:HEIGHT};
   }
-  function body(s,defs,prefix,editorIndex=null) {
+  function strokePaint(s,fill,id,defs,transform=null) {
+    const outline=linePaint(s,fill);
+    if (!outline["stroke-width"]) return outline;
+    if (["gradient","radial"].includes(s.strokeFill)) {
+      outline.stroke=gradientPaint(s,id,defs,{
+        radial:s.strokeFill==="radial",start:s.strokeColor??"#202331",end:s.strokeEndColor??"#71e1c7",
+        angle:s.strokeGradientAngle,startOpacity:s.strokeStartOpacity,endOpacity:s.strokeEndOpacity
+      },transform);
+    }
+    if(transform) outline["stroke-width"]/=transform.k;
+    return outline;
+  }
+  function body(s,defs,prefix,editorIndex=null,targets=null) {
     const props={};
     if (s.angle || s.skew || s.flipX || s.flipY || s.scaleX || s.scaleY) props.transform=matrix(s);
     if (s.opacity!==100) props.opacity=s.opacity/100;
     if (editorIndex!==null) props["data-shape"]=editorIndex;
     const group=piece("g",props);
+    if(targets && s.tool!=="group") targets.set(group,s);
     if (s.tool==="svgArt") {
       group.append(previousArtwork(s,defs,prefix));
       return group;
     }
     if (s.tool==="group") {
-      s.children.forEach((child,i)=>group.append(body(child,defs,prefix+"c"+i)));
+      s.children.forEach((child,i)=>group.append(body(child,defs,prefix+"c"+i,null,targets)));
       return group;
     }
     if (s.tool==="text") {
@@ -338,9 +360,11 @@
       items.forEach(({char,x,y,glyph},i)=>{
         if (glyph) {
           if (glyph[1]) group.append(piece("path",{d:glyph[1],
+            ...strokePaint(s,s.color,prefix+"gs"+i,defs,{x,y,k}),"stroke-linejoin":"round",
             fill:paint(s,prefix+"g"+i,defs,{x,y,k}),transform:"translate("+[round(x),round(y)].join(" ")+") scale("+k+" "+(-k)+")"}));
         } else {
-          group.append(piece("text",{x,y,"font-size":s.size,"font-family":"sans-serif",
+          group.append(piece("text",{x,y,"font-size":s.size,"font-family":fonts.has(s.font)?s.font:"sans-serif",
+            ...strokePaint(s,s.color,prefix+"fs"+i,defs),"stroke-linejoin":"round",
             fill:paint(s,prefix+"f"+i,defs)},char));
         }
       });
@@ -351,13 +375,7 @@
       return group;
     }
     const fill=paint(s,prefix,defs);
-    const outline=linePaint(s,fill);
-    if (s.strokeFill==="gradient"&&outline["stroke-width"]>0) {
-      outline.stroke=gradientPaint(s,prefix+"stroke",defs,{
-        start:s.strokeColor??"#202331",end:s.strokeEndColor??"#71e1c7",angle:s.strokeGradientAngle,
-        startOpacity:s.strokeStartOpacity,endOpacity:s.strokeEndOpacity
-      });
-    }
+    const outline=strokePaint(s,fill,prefix+"stroke",defs);
     if (s.tool==="rect" && s.vertices) group.append(piece("polygon",{
       points:s.vertices.map(([x,y])=>round(s.x+x*s.w)+","+round(s.y+y*s.h)).join(" "),fill,...outline}));
     if (s.tool==="rect" && !s.vertices) group.append(piece("rect",{x:s.x,y:s.y,width:s.w,height:s.h,fill,...outline}));
@@ -396,6 +414,10 @@
       [$("#vector-stroke-end-opacity"),"strokeEndOpacity",100]];
     let shapes=[], selection=-1, tool="select", drag=null, editing=null, costumeOwner=null, saving=false;
     let nodeMode=false, addNode=false, selectedNode=-1, selectedEdge=-1;
+    const nodes=new Set();
+    const targets=new WeakMap();
+    const orderButtons=[...dialog.querySelectorAll("[data-order]")];
+    const font=$("#vector-font"), pickTarget=$("#vector-pick-target");
     const clipboardKey="animation-studio.vector-clipboard.v1";
     let selectMore=false, clipboard=[], pasteCount=0;
 
@@ -543,10 +565,15 @@
       group.append(piece("rect",{x:s.x,y:s.y,width:w,height:h,fill:"none",stroke:"#71e1c7",
         "stroke-width":1,"stroke-dasharray":"3 2","pointer-events":"none"}));
       if (!handles) return group;
-      const selectedCorners=s.tool==="rect" ? s.vertices||corners : [[1,1]];
-      selectedCorners.forEach(([x,y],i)=>{
-        group.append(piece("circle",{cx:s.x+x*w,cy:s.y+y*h,r:3,fill:"#202331",
-          stroke:"#71e1c7","stroke-width":1.2,"data-handle":s.tool==="rect" ? String(i) : "resize"}));
+      const middle=s.x+w/2;
+      const above=transformed(basis(s),{x:middle,y:s.y-12});
+      const side=above.y<4||above.y>HEIGHT-4||above.x<4||above.x>WIDTH-4?1:0;
+      const edge=s.y+side*h, cy=edge+(side?12:-12);
+      group.append(piece("line",{x1:middle,x2:middle,y1:edge,y2:cy,stroke:"#71e1c7","pointer-events":"none"}),
+        piece("circle",{cx:middle,cy,r:3.3,fill:"#71e1c7",stroke:"#202331","data-handle":"rotate",cursor:"grab"}));
+      corners.forEach(([x,y],i)=>{
+        group.append(piece("rect",{x:s.x+x*w-2.6,y:s.y+y*h-2.6,width:5.2,height:5.2,fill:"#202331",
+          stroke:"#71e1c7","stroke-width":1,"data-handle":i,cursor:i%2?"nesw-resize":"nwse-resize"}));
       });
       return group;
     }
@@ -581,24 +608,27 @@
         group.append(piece("path",{d,fill:"none",stroke:"transparent","stroke-width":9,
           "pointer-events":"stroke","data-path-edge":i}));
       }
+      const handles=new Map();
       if(path.hasEdge(s,selectedEdge)) {
-        const {a,b,curved}=path.edge(s,selectedEdge);
-        if(curved) {
-          const next=(selectedEdge+1)%s.nodes.length;
-          for(const [node,index,key] of [[a,selectedEdge,"out"],[b,next,"in"]]) {
-            if(!node[key])continue;
-            const from=path.local(s,node.p), p=path.local(s,node[key]);
-            group.append(piece("line",{x1:from.x,y1:from.y,x2:p.x,y2:p.y,stroke:"#ffee98","stroke-width":1,
-              "pointer-events":"none"}));
-            group.append(piece("circle",{cx:p.x,cy:p.y,r:3,fill:"#ffee98",stroke:"#31260a","stroke-width":0.8,
-              "data-control-node":index,"data-control-key":key}));
-          }
+        handles.set(selectedEdge,["out"]);
+        handles.set((selectedEdge+1)%s.nodes.length,["in"]);
+      }
+      for(const index of nodes) handles.set(index,["in","out"]);
+      for(const [index,keys] of handles) {
+        const node=s.nodes[index], from=path.local(s,node.p);
+        for(const key of keys) {
+          if(!node[key])continue;
+          const p=path.local(s,node[key]);
+          group.append(piece("line",{x1:from.x,y1:from.y,x2:p.x,y2:p.y,stroke:"#ffee98","stroke-width":1,
+            "pointer-events":"none"}));
+          group.append(piece("circle",{cx:p.x,cy:p.y,r:3,fill:"#ffee98",stroke:"#31260a","stroke-width":0.8,
+            "data-control-node":index,"data-control-key":key}));
         }
       }
       s.nodes.forEach((node,i)=>{
         const p=path.local(s,node.p);
         group.append(piece("circle",{cx:p.x,cy:p.y,r:3.25,
-          fill:i===selectedNode?"#71e1c7":"#222a2e",stroke:"#71e1c7","stroke-width":1.15,"data-path-node":i}));
+          fill:nodes.has(i)?"#71e1c7":"#222a2e",stroke:"#71e1c7","stroke-width":1.15,"data-path-node":i}));
       });
       return group;
     }
@@ -608,11 +638,12 @@
       nodeToggle.setAttribute("aria-pressed",String(active));
       $("#vector-node-tools").hidden=!active;
       help.textContent=active
-        ? addNode?"輪郭をクリックしてノードを追加します。":"ノードをドラッグして変形。区間をクリックして角度や曲線を調整できます。"
+        ? addNode?"輪郭クリックで点を追加。Shift＋クリックで複数選択。Alt＋クリックで区間を選択。":"輪郭クリックで区間を選択。「ノードを追加」をオンにすると点を追加できます。"
         : "図形をドラッグで移動できます。四角の頂点や、ほかの図形の右下のハンドルを動かすと形が変わります。";
       if(!active)return;
       nodeAdd.setAttribute("aria-pressed",String(addNode));
-      nodeDelete.disabled=!path.canRemove(s,selectedNode);
+      nodeDelete.disabled=!nodes.size||s.nodes.length-nodes.size<(s.closed?3:2);
+      $("#vector-smooth").disabled=$("#vector-point").disabled=!nodes.size;
       edgeAngle.disabled=edgeCurve.disabled=!path.hasEdge(s,selectedEdge);
       if(edgeAngle.disabled){edgeAngle.value="";edgeCurve.textContent="曲線にする";return;}
       const {a,b,curved}=path.edge(s,selectedEdge),m=basis(s);
@@ -620,13 +651,13 @@
       edgeAngle.value=String(Math.round(Math.atan2(end.y-start.y,end.x-start.x)*1800/Math.PI)/10);
       edgeCurve.textContent=curved?"直線に戻す":"曲線にする";
     }
-    function clearNodes() { nodeMode=false;addNode=false;selectedNode=-1;selectedEdge=-1; }
+    function clearNodes() { nodes.clear();nodeMode=false;addNode=false;selectedNode=-1;selectedEdge=-1; }
     function render(syncFields=true) {
       checkpoint();
       undo.disabled=!past.length||saving;
       redo.disabled=!future.length||saving;
       const defs=piece("defs");
-      stage.replaceChildren(defs,...shapes.map((s,i)=>body(s,defs,"preview"+i,i)));
+      stage.replaceChildren(defs,...shapes.map((s,i)=>body(s,defs,"preview"+i,i,targets)));
       const list=picked(),s=list.length===1?list[0]:null;
       if (tool==="select") {
         if(s)stage.append(nodeMode&&s.tool==="path"?nodeControls(s):selectionBox(s));
@@ -643,6 +674,14 @@
         : s?.tool==="group"
           ? "グループ全体の幅・高さ・回転・傾きを変更できます。矢印キーでも移動できます。" 
           : "余白からドラッグして範囲選択。Shift＋クリックで図形を選択に追加できます。";
+      if(tool==="bucket")help.textContent="下の塗りの色を選び、図形の内側や線をクリックします。";
+      if(["rect","ellipse","line"].includes(tool)) help.textContent="Shiftを押しながら描くと、正方形・正円・45°刻みの線になります。";
+      if(tool==="picker")help.textContent="適用先を選んで、取りたい色をクリックします。";
+      if(tool==="select"&&s&&!nodeMode) {
+        help.textContent="四隅でサイズ変更、丸い取っ手で回転。Shiftで45°刻み。"+
+          (s.tool==="rect"?"Alt＋ドラッグで頂点を移動。":"");
+      }
+      orderButtons.forEach(button=>{button.disabled=!list.length||list.length===shapes.length||saving;});
       multi.setAttribute("aria-pressed",String(selectMore));
       groupButton.disabled=list.length<2;
       ungroup.disabled=!list.some(item=>item.tool==="group");
@@ -668,12 +707,12 @@
           for (const [input,key] of fillStops) input.value=s[key]??100;
           if (s.tool==="text") {
             if (document.activeElement!==textBox) textBox.value=s.text;
-            textSize.value=s.size;
+            textSize.value=s.size; font.value=s.font||"outline";
           }
         }
-        paintOptions.forEach(input=>{input.disabled=!s||s.tool==="group";});
+        paintOptions.forEach(input=>{input.disabled=tool==="bucket"?input.id==="vector-opacity":!s||s.tool==="group";});
         color.disabled=list.length>1||s?.tool==="group";
-        const editable=Boolean(s&&!["group","text","svgArt"].includes(s.tool));
+        const editable=Boolean(s&&!["group","svgArt"].includes(s.tool));
         [strokeColor,strokeWidth,strokeOpacity,strokeFill,strokeEnd].forEach(input=>{input.disabled=!editable;});
         strokeFill.value=s?.strokeFill??"solid";
         strokeEnd.value=s?.strokeEndColor??"#71e1c7";
@@ -682,18 +721,86 @@
           input.value=s?.[key]??initial;
         }
         dialog.querySelectorAll("[data-stroke-gradient-field]").forEach(label=>{
-          label.hidden=!editable||s.strokeFill!=="gradient";
+          label.hidden=!editable||strokeFill.value==="solid"||
+            (strokeFill.value==="radial"&&label.contains($("#vector-stroke-angle")));
         });
         const outline=editable?linePaint(s):null;
         strokeColor.value=editable?(s.strokeColor ??
           (outline.stroke==="none" ? (s.templateStyle?.stroke!=="none" ? s.templateStyle?.stroke : null) || "#202331" : outline.stroke)):"#202331";
         strokeWidth.value=outline?outline["stroke-width"]:0;
         strokeOpacity.value=editable?(s.strokeOpacity??100):100;
-        dialog.querySelectorAll("[data-gradient-field]").forEach((label)=>{label.hidden=s?.fill!=="gradient";});
+        dialog.querySelectorAll("[data-gradient-field]").forEach((label)=>{label.hidden=fill.value==="solid"||
+          (fill.value==="radial"&&label.contains($("#vector-gradient-angle")));});
       }
+      for(const option of pickTarget.options) {
+        option.disabled=$("#"+option.value).disabled||(!s&&option.value!=="vector-color");
+      }
+      if(pickTarget.selectedOptions[0]?.disabled)pickTarget.value="vector-color";
       $("#vector-delete").disabled=!list.length;
       $("#vector-cancel").disabled=saving;
       $("#vector-save").disabled=saving||!shapes.some(valid);
+    }
+    for(const button of orderButtons) button.addEventListener("click",()=>{
+      const items=picked(), members=new Set(items);
+      const mode=button.dataset.order;
+      if(mode==="front"||mode==="back") {
+        const others=shapes.filter(item=>!members.has(item));
+        shapes=mode==="front"?others.concat(items):items.concat(others);
+      } else {
+        const step=mode==="forward"?1:-1;
+        for(let i=step===1?shapes.length-2:1;i>=0&&i<shapes.length;i-=step) {
+          if(members.has(shapes[i])&&!members.has(shapes[i+step])) {
+            [shapes[i],shapes[i+step]]=[shapes[i+step],shapes[i]];
+          }
+        }
+      }
+      chooseMany(items);
+      render();
+    });
+    function bucket(event) {
+      const item=event.composedPath().map(el=>targets.get(el)).find(Boolean);
+      if(!item||item.tool==="svgArt") {
+        status("編集可能な図形をクリックしてください。");
+        return;
+      }
+      const target=event.target;
+      const local=new DOMPoint(event.clientX,event.clientY).matrixTransform(target.getScreenCTM().inverse());
+      const stroke=item.tool==="line"||(item.tool==="path"&&!item.closed&&!item.templateStyle?.useFill)||
+        (target.getAttribute("stroke")!=="none"&&target.isPointInStroke?.(local));
+      if(stroke) {
+        Object.assign(item,{strokeColor:color.value,strokeFill:fill.value,strokeEndColor:endColor.value,
+          strokeGradientAngle:+$("#vector-gradient-angle").value,strokeStartOpacity:+fillStops[0][0].value,
+          strokeEndOpacity:+fillStops[1][0].value,strokeOpacity:100});
+        if(!linePaint(item)["stroke-width"]) item.strokeWidth=1;
+      } else {
+        Object.assign(item,{color:color.value,fill:fill.value,endColor:endColor.value,
+          gradientAngle:+$("#vector-gradient-angle").value,fillStartOpacity:+fillStops[0][0].value,
+          fillEndOpacity:+fillStops[1][0].value});
+        if(item.templateStyle)item.templateStyle.useFill=true;
+      }
+      status();render(false);
+    }
+    async function sampleColor(point) {
+      const image=new Image(), destination=$("#"+pickTarget.value);
+      const url=URL.createObjectURL(new Blob([svg(shapes)],{type:"image/svg+xml"}));
+      const before=current;
+      try {
+        image.src=url;
+        await image.decode();
+        if(!dialog.open||tool!=="picker"||before!==current)return;
+        const canvas=document.createElement("canvas");
+        canvas.width=canvas.height=1;
+        const ctx=canvas.getContext("2d");
+        ctx.drawImage(image,0.5-point.x*4,0.5-point.y*4,WIDTH*4,HEIGHT*4);
+        const rgba=ctx.getImageData(0,0,1,1).data;
+        if(!rgba[3])return status("色のある場所をクリックしてください。");
+        destination.value="#"+Array.from(rgba.slice(0,3),v=>v.toString(16).padStart(2,"0")).join("");
+        tool="select";
+        destination.dispatchEvent(new Event("input"));
+        status();render();
+      } catch {
+        status("色を取得できませんでした。");
+      } finally { URL.revokeObjectURL(url); }
     }
     function coordinates(event) {
       const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(stage.getScreenCTM().inverse());
@@ -710,6 +817,8 @@
     stage.addEventListener("pointerdown",(event)=>{
       if (event.button!==0||drag) return;
       const point=coordinates(event);
+      if(tool==="bucket")return bucket(event);
+      if(tool==="picker")return sampleColor(point);
       if (tool==="text") {
         newShape(point);tool="select";render();textBox.focus();textBox.select();
         requestOutlines().then(()=>{if(dialog.open)render(false);});
@@ -718,33 +827,40 @@
       const handle=event.target.dataset.handle;
       const shapeIndex=event.target.closest("[data-shape]")?.dataset.shape;
       const index=shapeIndex===undefined?-1:Number(shapeIndex);
-      if (tool==="select" && index>=0 && (event.shiftKey||selectMore)) {
+      if (!nodeMode && tool==="select" && index>=0 && (event.shiftKey||selectMore)) {
         clearNodes();toggleSelection(index);render();return;
       }
       if (nodeMode&&selected()?.tool==="path") {
         const s=selected(), data=event.target.dataset;
         if(data.pathNode!==undefined) {
           selectedNode=Number(data.pathNode);
-          addNode=false;
-          drag={id:event.pointerId,mode:"node",index:selectedNode,original:structuredClone(s)};
+          if(event.shiftKey&&nodes.has(selectedNode)){
+            nodes.delete(selectedNode);render();return;
+          }
+          if(!event.shiftKey&&!nodes.has(selectedNode))nodes.clear();
+          nodes.add(selectedNode);
+          selectedEdge=path.hasEdge(s,selectedNode)?selectedNode:selectedNode-1;
+          drag={id:event.pointerId,mode:"node",point,index:selectedNode,original:structuredClone(s)};
         } else if(data.controlNode!==undefined) {
           drag={id:event.pointerId,mode:"control",index:Number(data.controlNode),key:data.controlKey,original:structuredClone(s)};
         } else if(data.pathContour!==undefined) {
-          path.selectContour(s,Number(data.pathContour));
+          nodes.clear();path.selectContour(s,Number(data.pathContour));
           selectedNode=selectedEdge=-1;
           render();return;
         } else if(data.pathEdge!==undefined) {
           selectedEdge=Number(data.pathEdge);
-          if(addNode) {
+          nodes.clear();
+          if(addNode&&!event.altKey) {
             selectedNode=path.split(s,selectedEdge,localPoint(s,point));
-            selectedEdge=-1;addNode=false;
+            nodes.add(selectedNode);
           } else selectedNode=-1;
           render();
           return;
         } else {
+          nodes.clear();
           const index=event.target.closest("[data-shape]")?.dataset.shape;
           if(index!==undefined&&Number(index)!==selection) {
-            selection=Number(index);selectedNode=selectedEdge=-1;addNode=false;
+            choose(Number(index));selectedNode=selectedEdge=-1;
             if(["text","group","svgArt"].includes(selected()?.tool))clearNodes();
             else convertPath(selected());
           } else {
@@ -759,9 +875,10 @@
         if (handle!==undefined&&selected()) {
           const original=structuredClone(selected());
           const m=basis(original);
+          const mode=handle==="rotate"?"rotate":event.altKey&&original.tool==="rect"?"corner":"resize";
           const vertices=(original.vertices||corners).map(([x,y])=>
             transformed(m,{x:original.x+x*original.w,y:original.y+y*original.h}));
-          drag={id:event.pointerId,mode:handle==="resize"?"resize":"corner",handle,original,m,vertices};
+          drag={id:event.pointerId,mode,handle,original,m,vertices,point};
         } else {
           if(index>=0&&selectedMany.has(shapes[index])&&selectedMany.size>1) {
             drag={id:event.pointerId,mode:"moveMany",point,items:picked(),dx:0,dy:0,moved:false,index};
@@ -787,7 +904,11 @@
       if (drag.mode==="marquee") {
         drag.end=point;
       } else if (drag.mode==="node") {
-        path.moving(s,drag.index,localPoint(drag.original,point));
+        const delta=inverseDelta(basis(original),point.x-drag.point.x,point.y-drag.point.y);
+        for(const index of nodes) {
+          const start=path.local(original,original.nodes[index].p);
+          path.moving(s,index,{x:start.x+delta.x,y:start.y+delta.y});
+        }
       } else if (drag.mode==="control") {
         path.moveHandle(s,drag.index,drag.key,localPoint(drag.original,point));
       } else if (drag.mode==="moveMany") {
@@ -800,32 +921,46 @@
         const dx=point.x-drag.point.x,dy=point.y-drag.point.y;
         const x=clamp(original.x+dx,-WIDTH,WIDTH),y=clamp(original.y+dy,-HEIGHT,HEIGHT);
         translate(s,x-s.x,y-s.y);
+      } else if (drag.mode==="rotate") {
+        const {cx,cy}=drag.m;
+        const bearing=p=>Math.atan2(p.y-cy,p.x-cx);
+        const angle=original.angle+(bearing(point)-bearing(drag.point))*180/Math.PI;
+        s.angle=(event.shiftKey?Math.round(angle/45)*45:angle)%360;
       } else if (drag.mode==="corner") {
         const vertices=drag.vertices.map((v,i)=>i===Number(drag.handle)?point:v);
         const left=Math.min(...vertices.map(v=>v.x)),top=Math.min(...vertices.map(v=>v.y));
         const w=Math.max(2,Math.max(...vertices.map(v=>v.x))-left),h=Math.max(2,Math.max(...vertices.map(v=>v.y))-top);
         Object.assign(s,{x:left,y:top,w,h,angle:0,skew:0,scaleX:1,scaleY:1,flipX:false,flipY:false,vertices:vertices.map(v=>[(v.x-left)/w,(v.y-top)/h])});
       } else if (drag.mode==="resize") {
-        const nw=drag.vertices[0], m=drag.m;
-        const diff=inverseDelta(m,point.x-nw.x,point.y-nw.y), minimum=s.tool==="line"?0:2;
+        const [right,bottom]=corners[Number(drag.handle)], m=drag.m;
+        const anchor=cornersOf(original)[(Number(drag.handle)+2)%4];
+        const diff=inverseDelta(m,point.x-anchor.x,point.y-anchor.y);
+        const min=s.tool==="line"?0:2;
+        const width=diff.x*(right?1:-1),height=diff.y*(bottom?1:-1);
         if (s.tool==="group") {
-          const sx=original.scaleX??1, sy=original.scaleY??1;
-          s.scaleX=clamp(diff.x*sx,2,WIDTH)/original.w;
-          s.scaleY=clamp(diff.y*sy,2,HEIGHT)/original.h;
-          const resized=basis(s), {w,h}=s;
-          translate(s,nw.x+(resized.a*w+resized.c*h-w)/2-s.x,
-            nw.y+(resized.b*w+resized.d*h-h)/2-s.y);
+          s.scaleX=clamp(width*(original.scaleX??1),2,WIDTH)/original.w;
+          s.scaleY=clamp(height*(original.scaleY??1),2,HEIGHT)/original.h;
         } else {
-          s.w=clamp(diff.x,minimum,WIDTH);
-          if (s.tool!=="text") s.h=clamp(diff.y,minimum,HEIGHT);
-          const [w,h]=dimensions(s);
-          s.x=nw.x+(m.a*w+m.c*h-w)/2;
-          s.y=nw.y+(m.b*w+m.d*h-h)/2;
+          s.w=clamp(width,min,WIDTH);
+          if (s.tool==="text") s.size=clamp(original.size*height/dimensions(original)[1],6,80);
+          else s.h=clamp(height,min,HEIGHT);
         }
+        const fixed=cornersOf(s)[(Number(drag.handle)+2)%4];
+        translate(s,anchor.x-fixed.x,anchor.y-fixed.y);
       } else {
         const dx=point.x-drag.point.x,dy=point.y-drag.point.y;
+        if(event.shiftKey) {
+          const start=drag.point;
+          const limitX=dx<0?start.x:WIDTH-start.x,limitY=dy<0?start.y:HEIGHT-start.y;
+          const angle=Math.round(Math.atan2(dy,dx)*4/Math.PI)*Math.PI/4;
+          const horizontal=tool==="line"&&Math.abs(Math.sin(angle))<0.01;
+          const vertical=tool==="line"&&Math.abs(Math.cos(angle))<0.01;
+          const side=Math.min(Math.max(Math.abs(dx),Math.abs(dy)),limitX,limitY);
+          point.x=start.x+(vertical?0:horizontal?dx:(dx<0?-side:side));
+          point.y=start.y+(horizontal?0:vertical?dy:(dy<0?-side:side));
+        }
         Object.assign(s,{x:Math.min(drag.point.x,point.x),y:Math.min(drag.point.y,point.y),
-          w:Math.abs(dx),h:Math.abs(dy),reverse:dx*dy<0});
+          w:Math.abs(point.x-drag.point.x),h:Math.abs(point.y-drag.point.y),reverse:dx*dy<0});
       }
       render();
     });
@@ -849,7 +984,16 @@
     tools.forEach(button=>button.addEventListener("click",()=>{
       clearNodes();
       tool=button.dataset.vectorTool;
-      if(tool!=="select") { choose(-1); selectMore=false; }
+      if(tool==="bucket") {
+        choose(-1);selectMore=false;
+        for(const [input] of fillStops)if(!input.value)input.value=100;
+      } else if(tool==="picker") {
+        if(picked().length>1||selected()?.tool==="group")choose(-1);
+        if(!selected()||selected().tool==="svgArt") {
+          choose(-1);
+          pickTarget.value="vector-color";
+        }
+      } else if(tool!=="select") { choose(-1); selectMore=false; }
       render();
       if(tool==="text") requestOutlines().then(()=>{if(dialog.open)render(false);});
     }));
@@ -869,9 +1013,10 @@
     }));
     for (const [input,key,event] of [[color,"color","input"],[endColor,"endColor","input"],[fill,"fill","change"],
       [$("#vector-gradient-angle"),"gradientAngle","change"],[$("#vector-opacity"),"opacity","change"],
-      [textSize,"size","change"],[textBox,"text","input"],...fillStops.map(([input,key])=>[input,key,"change"])]) {
+      [font,"font","change"],[textSize,"size","change"],[textBox,"text","input"],...fillStops.map(([input,key])=>[input,key,"change"])]) {
       input.addEventListener(event,()=>{
         const s=selected();
+        if(tool==="bucket"){render();return;}
         if (!s||s.tool==="group"||picked().length>1)return;
         if(input.type==="number") {
           if(Number.isFinite(input.valueAsNumber)) s[key]=clamp(input.valueAsNumber,+input.min,+input.max);
@@ -891,7 +1036,7 @@
       if(strokeFill.disabled||!s) return;
       s.strokeFill=strokeFill.value;
       s.strokeColor??=strokeColor.value;
-      if(s.strokeFill==="gradient"&&linePaint(s)["stroke-width"]===0) s.strokeWidth=1;
+      if(s.strokeFill!=="solid"&&linePaint(s)["stroke-width"]===0) s.strokeWidth=1;
       render();
     });
     strokeEnd.addEventListener("input",()=>{
@@ -912,15 +1057,35 @@
       const s=selected();
       if(!s||["text","group","svgArt"].includes(s.tool)||picked().length>1)return;
       if(nodeMode)clearNodes();
-      else {tool="select";nodeMode=true;convertPath(s);}
+      else {tool="select";nodeMode=true;addNode=true;convertPath(s);}
       render();
     });
     nodeAdd.addEventListener("click",()=>{ addNode=!addNode; render(); });
     nodeDelete.addEventListener("click",()=>{
       const s=selected();
-      if(!s||!path.remove(s,selectedNode))return;
-      fitPath(s);selectedNode=selectedEdge=-1;render();
+      if(!s||nodeDelete.disabled)return;
+      for(const index of [...nodes].sort((a,b)=>b-a)) path.remove(s,index);
+      nodes.clear();fitPath(s);selectedNode=selectedEdge=-1;render();
     });
+    function setSmooth(smooth) {
+      const s=selected();
+      if(!nodeMode||!s||!nodes.size)return;
+      const list=s.nodes, n=list.length;
+      for(const i of nodes) {
+        const node=list[i];
+        delete node.in;delete node.out;
+        if(!smooth) continue;
+        const prev=list[(i+n-1)%n],next=list[(i+1)%n];
+        const a=s.closed||i>0?prev.p:node.p;
+        const b=s.closed||i<n-1?next.p:node.p;
+        const tangent=b.map((v,j)=>(v-a[j])/6);
+        if(a!==node.p)node.in=node.p.map((v,j)=>v-tangent[j]);
+        if(b!==node.p)node.out=node.p.map((v,j)=>v+tangent[j]);
+      }
+      fitPath(s);render();
+    }
+    $("#vector-smooth").addEventListener("click",()=>setSmooth(true));
+    $("#vector-point").addEventListener("click",()=>setSmooth(false));
     edgeCurve.addEventListener("click",()=>{
       const s=selected();
       if(!s||!path.hasEdge(s,selectedEdge))return;
@@ -944,12 +1109,22 @@
     dialog.addEventListener("keydown",event=>{
       if (event.altKey||saving||drag||event.target.closest("input,textarea,select,[contenteditable]")) return;
       if (!event.ctrlKey&&!event.metaKey) {
+        if(nodeMode&&["Delete","Backspace"].includes(event.key)){
+          event.preventDefault();nodeDelete.click();return;
+        }
         const direction=directions[event.key];
         const items=picked();
         if(!direction||!items.length) return;
         event.preventDefault();
         const step=event.shiftKey?10:1;
-        items.forEach(s=>translate(s,direction[0]*step,direction[1]*step));
+        if(nodeMode&&nodes.size) {
+          const s=selected(),delta=inverseDelta(basis(s),direction[0]*step,direction[1]*step);
+          for(const index of nodes) {
+            const p=path.local(s,s.nodes[index].p);
+            path.moving(s,index,{x:p.x+delta.x,y:p.y+delta.y});
+          }
+          fitPath(s);
+        } else items.forEach(s=>translate(s,direction[0]*step,direction[1]*step));
         render();
         return;
       }
